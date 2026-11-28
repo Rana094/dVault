@@ -60,6 +60,17 @@ class AuthIntegrationTest {
         return browser(browser.session());
     }
 
+    @Test void profileRequiresSessionAndContainsOnlyCurrentAccount() throws Exception {
+        mvc.perform(get("/api/users/me")).andExpect(status().isUnauthorized());
+        var browser = login();
+        mvc.perform(get("/api/users/me").session(browser.session()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(EMAIL))
+            .andExpect(jsonPath("$.roles[0]").value("USER"))
+            .andExpect(jsonPath("$.passwordHash").doesNotExist());
+        mvc.perform(mutation("/api/auth/logout", browser, Map.of())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/users/me")).andExpect(status().isUnauthorized());
+    }
+
     @Test void registersNormalizedAccountWithoutAutoLoginOrExposingHash() throws Exception {
         var browser = browser();
         mvc.perform(mutation("/api/auth/register", browser, credentials(" Alice@Example.COM ", PASSWORD)))
