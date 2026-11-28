@@ -151,3 +151,12 @@ it("requests the next page without changing ownership parameters", async () => {
   await screen.findByText("Page 2 of 2");
   expect(listUrls).toHaveBeenLastCalledWith(1);
 });
+
+it("exposes the public redirect link and its expired state", async () => {
+  vi.mocked(listUrls).mockResolvedValue({ ...page, content: [{ ...url, expiresAt: "2020-01-01T00:00:00Z" }] });
+  render(<ShortLinks />);
+  const link = await screen.findByRole("link", { name: "/u/my-link" });
+  expect(link).toHaveAttribute("href", "/u/my-link");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByText("Expired")).toBeInTheDocument();
+});

@@ -51,6 +51,7 @@ public class SecurityConfiguration {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/api/health", "/api/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/index.html", "/assets/**", "/api/health").permitAll()
+                .requestMatchers(HttpMethod.GET, "/u/*").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/**").authenticated()

@@ -6,7 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = ShortUrlController.class)
+@RestControllerAdvice(assignableTypes = {ShortUrlController.class, RedirectController.class})
 public class ShortUrlExceptionHandler {
     @ExceptionHandler(ShortUrlException.class)
     ResponseEntity<ApiError> handle(ShortUrlException exception, HttpServletRequest request) {

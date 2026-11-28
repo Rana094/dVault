@@ -49,6 +49,22 @@ class ShortUrlIntegrationTest {
         return mapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 
+    @Test void anonymousRedirectAndUnavailableStates() throws Exception {
+        long id = create("public_link");
+        mvc.perform(get("/u/public_link")).andExpect(status().isFound())
+            .andExpect(header().string("Location", "https://example.com/start"))
+            .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/u/not_found")).andExpect(status().isNotFound());
+        var link = urls.findById(id).orElseThrow();
+        link.update(link.getAlias(), link.getTargetUrl(), Instant.now().minusSeconds(1), true);
+        urls.saveAndFlush(link);
+        mvc.perform(get("/u/public_link")).andExpect(status().isGone())
+            .andExpect(jsonPath("$.code").value("URL_UNAVAILABLE"));
+        link.update(link.getAlias(), link.getTargetUrl(), null, false);
+        urls.saveAndFlush(link);
+        mvc.perform(get("/u/public_link")).andExpect(status().isGone());
+    }
+
     @Test void ownerCanCreateListReadUpdateAndDelete() throws Exception {
         long id = create("Custom_Alias");
         mvc.perform(get("/api/urls/" + id).with(user(owner)))
