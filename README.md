@@ -113,3 +113,7 @@ Work uses scoped feature branches and PRs to `develop`, independent approval, re
 `GET /u/{alias}` returns 302 and a validated HTTP(S) Location for active, unexpired links without authentication. Missing aliases return 404; inactive, expired or unsafe stored destinations return 410 with the standard API error. Responses use no-store to recheck expiry/revocation on every request and no-referrer to avoid leaking the alias to the destination. Targets are never fetched by the server. The owner UI displays a public link and active/expired/inactive state.
 
 RedirectService publishes ShortUrlClickEvent containing eventId, occurredAt, ownerId and linkId inside its transaction only after validation. R6 analytics must consume AFTER_COMMIT in a separate transaction and deduplicate event IDs. This slice does not persist counts or claim analytics delivery/retry. Rejected links emit no click event. Spring events decouple the shortener from analytics persistence (Observer integration).
+
+## Account workspace
+
+The workspace now restores the server session, offers registration/sign-in/sign-out forms and guards private navigation until authenticated. Registration requires a separate sign-in. Profile reads `GET /api/users/me` (401 anonymously, 200 with `{id,email,roles}` for the current account). Passwords and hashes are never returned. CSRF is refreshed after sign-in/sign-out; protected API 401 responses return the workspace to sign-in. Dashboard metrics remain unavailable until the analytics module supplies real values. No browser token storage is used.

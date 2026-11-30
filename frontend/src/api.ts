@@ -50,6 +50,8 @@ export async function request<T>(
     credentials: "same-origin",
   });
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/api/auth/"))
+      window.dispatchEvent(new Event("dvault:session-ended"));
     const details = (await response.json().catch(() => undefined)) as
       | ApiErrorBody
       | undefined;
