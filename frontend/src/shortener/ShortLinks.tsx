@@ -151,8 +151,7 @@ export function ShortLinks() {
           {editing ? "Link details" : "Create short link"}
         </h2>
         <p>
-          Choose an alias or leave it blank to generate one. Redirects aren’t
-          available yet.
+          Choose an alias or leave it blank to generate one. Active links redirect publicly until they expire.
         </p>
         {formError && <ErrorNotice message={formError} />}
         <form
@@ -229,7 +228,8 @@ export function ShortLinks() {
               {result.content.map((url) => (
                 <li key={url.id}>
                   <div>
-                    <strong>/u/{url.alias}</strong>
+                    <a href={`/u/${url.alias}`} target="_blank" rel="noopener noreferrer">/u/{url.alias}</a>
+                    <span>{!url.active ? "Inactive" : url.expiresAt && new Date(url.expiresAt) <= new Date() ? "Expired" : "Active"}</span>
                     <a href={url.targetUrl} target="_blank" rel="noreferrer">
                       {url.targetUrl}
                     </a>

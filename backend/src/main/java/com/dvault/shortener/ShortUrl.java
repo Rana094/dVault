@@ -32,6 +32,7 @@ public class ShortUrl {
         this.expiresAt = expiresAt;
         this.active = active;
     }
+    public Long getOwnerAccountId() { return owner.getId(); }
     public Long getId() { return id; }
     public String getAlias() { return alias; }
     public String getTargetUrl() { return targetUrl; }
