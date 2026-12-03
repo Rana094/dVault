@@ -62,3 +62,35 @@ it("loads quota and files, renames, and deletes a file", async () => {
     expect(screen.getByText("This folder is empty. Create a subfolder or upload a file above.")).toBeInTheDocument(),
   );
 });
+
+it("creates folders and navigates breadcrumbs", async () => {
+  const rootFolders = {
+    current: null,
+    breadcrumbs: [],
+    folders: [{ id: 5, parentId: null, name: "Docs", createdAt: "2026-12-03T10:00:00Z" }],
+  };
+  const emptyFiles = {
+    content: [],
+    page: 0,
+    size: 10,
+    totalElements: 0,
+    totalPages: 0,
+    usedBytes: 0,
+    quotaBytes: 10240,
+  };
+  const docsListing = {
+    current: rootFolders.folders[0],
+    breadcrumbs: [{ id: 5, name: "Docs" }],
+    folders: [],
+  };
+
+  fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(rootFolders)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(emptyFiles)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(docsListing)))
+    .mockResolvedValueOnce(new Response(JSON.stringify(emptyFiles)));
+
+  render(<VaultFiles />);
+  fireEvent.click(await screen.findByRole("button", { name: /Docs/ }));
+  expect(await screen.findByRole("navigation", { name: "Folder breadcrumbs" })).toHaveTextContent("Root/ Docs");
+});

@@ -117,6 +117,18 @@ The **My vault** workspace screen provides drag-and-drop and file-picker uploads
 
 `V003__files.sql` creates the `files` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, nullable `folder_id`, unique `object_key`, `original_name`, `content_type`, `size_bytes`, `created_at`). Quota checks lock the owner row transactionally; if metadata persistence fails after `StorageProvider.put`, the service triggers compensating object deletion.
 
+## Folder organization
+
+`V004__folders.sql` adds the `folders` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, self-referential `parent_id` `ON DELETE RESTRICT`, `name`, `created_at`) and links `files.folder_id` to `folders.id` with `ON DELETE RESTRICT`. All `/api/folders` routes require authentication and CSRF on mutations.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/folders` | `201` created folder DTO `{id,parentId,name,createdAt}` |
+| GET | `/api/folders?parentId=` | `200` `{current,breadcrumbs,folders}` for root or owned folder |
+| GET | `/api/folders/{id}` | `200` owner folder DTO, otherwise `404` |
+| PATCH | `/api/folders/{id}` | `200` renamed/moved folder DTO; rejects self/descendant cycles with `409` |
+| DELETE | `/api/folders/{id}` | `204` after deleting empty folder; rejects nonempty folders with `409` |
+
 ## Verification and collaboration
 
 Run `./mvnw -B verify` from `backend/` (after the frontend build) to execute full-context MockMvc tests against the PostgreSQL configured in the environment. There is no H2 fallback. Frontend checks are `npm ci`, `npm test` and `npm run build`. CI runs **Backend verification** with a fresh PostgreSQL 17 service and **Frontend verification** on PRs targeting develop/main and pushes to those branches. Required checks must be configured after the first successful workflow run, before merging. Integration tests count separately from service unit tests. Registration service tests cover password hashing/USER-only assignment, duplicate-email refusal, and a concurrent unique-constraint failure. PostgreSQL integration checks cover registration, validation and role injection, case-insensitive duplicates, real CSRF tokens, login persistence/session rotation, logout, admin authorization and suspension of existing sessions. CI starts on a clean database; local R2 verification also upgrades the previously initialized R1 database through Flyway. Applied migration checksums remain validated on subsequent startup.
