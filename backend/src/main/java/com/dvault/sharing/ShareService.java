@@ -13,6 +13,7 @@ public class ShareService {
     public ShareService(ShareLinkRepository shares,VaultFileRepository files,ShareLinkFactory factory) { this.shares=shares; this.files=files; this.factory=factory; }
     public record SharePage(List<ShareDtos.View> content,int page,int size,long totalElements,int totalPages) {}
     @Transactional public ShareDtos.Created create(Long owner,ShareDtos.Input input) {
+        if(input.revoked()) throw new ShareException(400,"INVALID_SHARE","New shares cannot start revoked");
         var file=files.findByIdAndOwnerId(input.fileId(),owner).orElseThrow(this::missing);
         var generated=factory.create(owner,file,input);
         shares.saveAndFlush(generated.link());
@@ -27,6 +28,7 @@ public class ShareService {
     @Transactional public ShareDtos.View update(Long owner,Long id,ShareDtos.Input input) {
         var share=owned(owner,id);
         if(!share.file.getId().equals(input.fileId())) throw new ShareException(400,"FILE_IMMUTABLE","Create a new share to change its file");
+        if(input.codeEnabled() != (share.codeHash!=null)) throw new ShareException(400,"CODE_IMMUTABLE","Code generation is a creation-only setting");
         factory.configure(share,input);
         if(input.revoked() && share.revokedAt==null) share.revokedAt=Instant.now();
         return ShareDtos.View.from(share);
