@@ -31,6 +31,10 @@ export async function refreshCsrf(): Promise<void> {
     );
   csrf = (await response.json()) as CsrfToken;
 }
+export async function getCsrfHeader(): Promise<CsrfToken> {
+  if (!csrf) await refreshCsrf();
+  return csrf!;
+}
 export async function request<T>(
   path: string,
   options: RequestInit = {},

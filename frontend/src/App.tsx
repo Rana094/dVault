@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AccountGate, Profile } from "./Account";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
+import { VaultFiles } from "./vault/VaultFiles";
 import { Dialog, ErrorNotice, Loading } from "./components";
 const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
 export function App() {
@@ -54,7 +55,9 @@ export function App() {
           <h1>{section === "Overview" ? "Welcome to dVault" : section}</h1>
           <p>Keep your files organized and share them with confidence.</p>
         </section>
-        {section === "Profile" ? <Profile /> : section === "Short links" ? (
+        {section === "Profile" ? <Profile /> : section === "My vault" ? (
+          <VaultFiles />
+        ) : section === "Short links" ? (
           <ShortLinks />
         ) : (
           <section className="panel" aria-labelledby="status-title">
