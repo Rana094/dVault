@@ -3,6 +3,7 @@ import { AccountGate, Profile } from "./Account";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
 import { VaultFiles } from "./vault/VaultFiles";
+import { Shares } from "./Shares";
 import { Dialog, ErrorNotice, Loading } from "./components";
 const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
 export function App() {
@@ -57,7 +58,7 @@ export function App() {
         </section>
         {section === "Profile" ? <Profile /> : section === "My vault" ? (
           <VaultFiles />
-        ) : section === "Short links" ? (
+        ) : section === "Shares" ? <Shares /> : section === "Short links" ? (
           <ShortLinks />
         ) : (
           <section className="panel" aria-labelledby="status-title">
