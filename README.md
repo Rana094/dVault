@@ -132,3 +132,7 @@ RedirectService publishes ShortUrlClickEvent containing eventId, occurredAt, own
 ## Account workspace
 
 The workspace now restores the server session, offers registration/sign-in/sign-out forms and guards private navigation until authenticated. Registration requires a separate sign-in. Profile reads `GET /api/users/me` (401 anonymously, 200 with `{id,email,roles}` for the current account). Passwords and hashes are never returned. CSRF is refreshed after sign-in/sign-out; protected API 401 responses return the workspace to sign-in. Dashboard metrics remain unavailable until the analytics module supplies real values. No browser token storage is used.
+
+## Administration
+
+ADMIN accounts can open Administration to view paginated users and real aggregate user/file/storage totals. `GET /api/admin/users?page=0&size=10`, `GET /api/admin/summary` and `PATCH /api/admin/users/{id}/status` (`{status:"ACTIVE"|"SUSPENDED"}`) require ADMIN; status changes also require CSRF. No passwords, hashes or object keys appear in responses. Self-suspension returns 409, missing users 404, invalid pagination 400. The existing per-request status filter rejects suspended accounts and invalidates their sessions on their next request. Reactivation permits a new login. Admin status does not grant private-file read access. The UI asks for confirmation before changing status. No public admin provisioning or role editing was added.
