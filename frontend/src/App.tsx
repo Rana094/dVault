@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountGate, Profile } from "./Account";
+import { Shares } from "./Shares";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
 import { VaultFiles } from "./vault/VaultFiles";
@@ -55,7 +56,7 @@ export function App() {
           <h1>{section === "Overview" ? "Welcome to dVault" : section}</h1>
           <p>Keep your files organized and share them with confidence.</p>
         </section>
-        {section === "Profile" ? <Profile /> : section === "My vault" ? (
+        {section === "Shares" ? <Shares /> : section === "Profile" ? <Profile /> : section === "My vault" ? (
           <VaultFiles />
         ) : section === "Short links" ? (
           <ShortLinks />
