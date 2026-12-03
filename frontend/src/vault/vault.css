@@ -76,3 +76,35 @@
   gap: 12px;
   margin-top: 16px;
 }
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+.breadcrumbs button,
+.folder-link {
+  padding: 6px 10px;
+  font-weight: 600;
+}
+.crumb-sep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #647c73;
+}
+.folder-create {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.folder-create input {
+  padding: 10px 12px;
+  border: 1px solid #cbd9d4;
+  border-radius: 8px;
+}
+.folder-row {
+  background: #f8fbfa;
+}

@@ -33,12 +33,16 @@ it("loads quota and files, renames, and deletes a file", async () => {
     quotaBytes: 10240,
   };
 
+  const emptyFolders = { current: null, breadcrumbs: [], folders: [] };
   fetchMock
+    .mockResolvedValueOnce(new Response(JSON.stringify(emptyFolders)))
     .mockResolvedValueOnce(new Response(JSON.stringify(samplePage)))
     .mockResolvedValueOnce(new Response(JSON.stringify({ headerName: "X-CSRF-TOKEN", token: "tok" })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ...samplePage.content[0], originalName: "updated.txt" })))
+    .mockResolvedValueOnce(new Response(JSON.stringify(emptyFolders)))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ...samplePage, content: [{ ...samplePage.content[0], originalName: "updated.txt" }] })))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(emptyFolders)))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ...samplePage, content: [], totalElements: 0, usedBytes: 0 })));
 
   render(<VaultFiles />);
@@ -55,6 +59,6 @@ it("loads quota and files, renames, and deletes a file", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
   await waitFor(() =>
-    expect(screen.getByText("No files in your vault yet. Upload your first file above.")).toBeInTheDocument(),
+    expect(screen.getByText("This folder is empty. Create a subfolder or upload a file above.")).toBeInTheDocument(),
   );
 });
