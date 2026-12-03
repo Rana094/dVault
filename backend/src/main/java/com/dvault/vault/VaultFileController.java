@@ -38,9 +38,11 @@ public class VaultFileController {
 
     @GetMapping
     public FilePage list(@AuthenticationPrincipal AccountPrincipal user,
+                         @RequestParam(required = false) Long folderId,
+                         @RequestParam(defaultValue = "false") boolean rootOnly,
                          @RequestParam(defaultValue = "0") int page,
                          @RequestParam(defaultValue = "10") int size) {
-        return service.list(user.getAccountId(), page, size);
+        return service.list(user.getAccountId(), folderId, rootOnly, page, size);
     }
 
     @GetMapping("/{id}")

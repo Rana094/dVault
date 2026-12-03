@@ -10,7 +10,11 @@ import org.springframework.data.repository.query.Param;
 public interface VaultFileRepository extends JpaRepository<VaultFile, Long> {
     Page<VaultFile> findByOwnerIdOrderByIdDesc(Long ownerId, Pageable pageable);
 
+    Page<VaultFile> findByOwnerIdAndFolderIdOrderByIdDesc(Long ownerId, Long folderId, Pageable pageable);
+
     Optional<VaultFile> findByIdAndOwnerId(Long id, Long ownerId);
+
+    boolean existsByFolderId(Long folderId);
 
     @Query("select coalesce(sum(f.sizeBytes), 0) from VaultFile f where f.owner.id = :ownerId")
     long sumSizeBytesByOwnerId(@Param("ownerId") Long ownerId);

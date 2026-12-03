@@ -17,13 +17,15 @@ public class VaultFileService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final VaultFileRepository files;
+    private final VaultFolderRepository folders;
     private final UserAccountRepository users;
     private final StorageProvider storage;
     private final StorageProperties properties;
 
-    public VaultFileService(VaultFileRepository files, UserAccountRepository users,
-                            StorageProvider storage, StorageProperties properties) {
+    public VaultFileService(VaultFileRepository files, VaultFolderRepository folders,
+                            UserAccountRepository users, StorageProvider storage, StorageProperties properties) {
         this.files = files;
+        this.folders = folders;
         this.users = users;
         this.storage = storage;
         this.properties = properties;
@@ -34,8 +36,12 @@ public class VaultFileService {
     @Transactional
     public FileView upload(long ownerId, Long folderId, String rawFilename,
                            String contentType, long sizeBytes, InputStream data) {
-        if (folderId != null && folderId <= 0) {
-            throw VaultException.invalidInput("Folder ID must be positive");
+        if (folderId != null) {
+            if (folderId <= 0) {
+                throw VaultException.invalidInput("Folder ID must be positive");
+            }
+            folders.findByIdAndOwnerId(folderId, ownerId)
+                    .orElseThrow(() -> VaultException.notFound("Folder not found"));
         }
         String safeName = FilenameSanitizer.sanitize(rawFilename);
         String safeType = StorageKeys.normalizeContentType(contentType);
@@ -67,10 +73,21 @@ public class VaultFileService {
 
     @Transactional(readOnly = true)
     public FilePage list(long ownerId, int page, int size) {
+        return list(ownerId, null, false, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public FilePage list(long ownerId, Long folderId, boolean rootOnly, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        var result = files.findByOwnerIdOrderByIdDesc(ownerId, PageRequest.of(safePage, safeSize))
-                .map(FileView::from);
+        var pageable = PageRequest.of(safePage, safeSize);
+        var result = (folderId != null || rootOnly)
+                ? files.findByOwnerIdAndFolderIdOrderByIdDesc(ownerId, folderId, pageable).map(FileView::from)
+                : files.findByOwnerIdOrderByIdDesc(ownerId, pageable).map(FileView::from);
+        if (folderId != null) {
+            folders.findByIdAndOwnerId(folderId, ownerId)
+                    .orElseThrow(() -> VaultException.notFound("Folder not found"));
+        }
         long usedBytes = files.sumSizeBytesByOwnerId(ownerId);
         return new FilePage(result.getContent(), safePage, safeSize,
                 result.getTotalElements(), result.getTotalPages(), usedBytes, properties.getUserQuotaBytes());
@@ -102,6 +119,8 @@ public class VaultFileService {
             if (input.folderId() <= 0) {
                 throw VaultException.invalidInput("Folder ID must be positive");
             }
+            folders.findByIdAndOwnerId(input.folderId(), ownerId)
+                    .orElseThrow(() -> VaultException.notFound("Folder not found"));
             file.moveTo(input.folderId());
         }
         return FileView.from(files.saveAndFlush(file));
