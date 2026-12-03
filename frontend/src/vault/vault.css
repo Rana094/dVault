@@ -1,0 +1,78 @@
+.vault-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.quota-box {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: #437664;
+}
+.dropzone {
+  margin: 18px 0;
+  padding: 24px;
+  border: 2px dashed #b9ccc5;
+  border-radius: 10px;
+  background: #f8fbfa;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.dropzone.dragging {
+  border-color: #133e35;
+  background: #e9f3ef;
+}
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.file-list {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.file-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid #d9e3de;
+  border-radius: 8px;
+}
+.file-meta {
+  display: block;
+  font-size: 13px;
+  color: #647c73;
+  margin-top: 4px;
+}
+.file-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.file-actions a {
+  padding: 10px 14px;
+  border: 1px solid #cbd9d4;
+  border-radius: 8px;
+  color: #203332;
+  text-decoration: none;
+}
+.vault-form {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}

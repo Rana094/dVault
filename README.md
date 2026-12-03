@@ -100,7 +100,22 @@ Alok publishes typed click/download events; Rana owns persistence/listeners. Eac
 
 ## Object storage adapter
 
-`com.dvault.storage.StorageProvider` defines the Adapter contract for generating server-controlled object keys (`vault/{ownerId}/{uuid}`), streaming uploads and downloads without buffering entire payloads, checking existence, and deleting objects. `LocalStorageProvider` writes atomically via a temporary file inside `STORAGE_LOCAL_DIR` (default `./storage/vault`) and blocks path traversal. `S3StorageProvider` streams to a private S3-compatible bucket (`STORAGE_MODE=s3` with `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`, optional `STORAGE_S3_ENDPOINT`, and `STORAGE_S3_PATH_STYLE`) without public ACLs. Both adapters enforce `STORAGE_MAX_FILE_SIZE_BYTES` (default `26214400` bytes / 25 MiB) and clean up partial or mismatched uploads; database metadata transactions and compensating cleanup for non-atomic DB/object writes belong to the file management service.
+`com.dvault.storage.StorageProvider` defines the Adapter contract for generating server-controlled object keys (`vault/{ownerId}/{uuid}`), streaming uploads and downloads without buffering entire payloads, checking existence, and deleting objects. `LocalStorageProvider` writes atomically via a temporary file inside `STORAGE_LOCAL_DIR` (default `./storage/vault`) and blocks path traversal. `S3StorageProvider` streams to a private S3-compatible bucket (`STORAGE_MODE=s3` with `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`, optional `STORAGE_S3_ENDPOINT`, and `STORAGE_S3_PATH_STYLE`) without public ACLs. Both adapters enforce `STORAGE_MAX_FILE_SIZE_BYTES` (default `26214400` bytes / 25 MiB) and clean up partial or mismatched uploads.
+
+## Vault file management
+
+The **My vault** workspace screen provides drag-and-drop and file-picker uploads with progress tracking, per-user quota display (`STORAGE_USER_QUOTA_BYTES`, default `262144000` bytes / 250 MiB), download links, rename/move dialogs, and delete confirmation. All `/api/files` routes require an authenticated session, and mutations require CSRF.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/files` | `multipart/form-data` (`file`, optional `folderId`) -> `201` file DTO (`objectKey` omitted) and `Location` |
+| GET | `/api/files?page=0&size=10` | `200` `{content,page,size,totalElements,totalPages,usedBytes,quotaBytes}` |
+| GET | `/api/files/{id}` | `200` owner file DTO, otherwise `404` |
+| GET | `/api/files/{id}/download` | `200` streamed bytes with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` |
+| PATCH | `/api/files/{id}` | `200` updated file DTO (`originalName`, `folderId`, `clearFolder`) |
+| DELETE | `/api/files/{id}` | `204` after deleting metadata and stored object |
+
+`V003__files.sql` creates the `files` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, nullable `folder_id`, unique `object_key`, `original_name`, `content_type`, `size_bytes`, `created_at`). Quota checks lock the owner row transactionally; if metadata persistence fails after `StorageProvider.put`, the service triggers compensating object deletion.
 
 ## Verification and collaboration
 

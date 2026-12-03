@@ -5,9 +5,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "dvault.storage")
 public class StorageProperties {
     public static final long DEFAULT_MAX_FILE_SIZE_BYTES = 25L * 1024 * 1024;
+    public static final long DEFAULT_USER_QUOTA_BYTES = 250L * 1024 * 1024;
 
     private String mode = "local";
     private long maxFileSizeBytes = DEFAULT_MAX_FILE_SIZE_BYTES;
+    private long userQuotaBytes = DEFAULT_USER_QUOTA_BYTES;
     private Local local = new Local();
     private S3 s3 = new S3();
 
@@ -15,6 +17,8 @@ public class StorageProperties {
     public void setMode(String mode) { this.mode = mode; }
     public long getMaxFileSizeBytes() { return maxFileSizeBytes; }
     public void setMaxFileSizeBytes(long maxFileSizeBytes) { this.maxFileSizeBytes = maxFileSizeBytes; }
+    public long getUserQuotaBytes() { return userQuotaBytes; }
+    public void setUserQuotaBytes(long userQuotaBytes) { this.userQuotaBytes = userQuotaBytes; }
     public Local getLocal() { return local; }
     public void setLocal(Local local) { this.local = local; }
     public S3 getS3() { return s3; }
