@@ -23,4 +23,8 @@ public class VaultException extends RuntimeException {
     static VaultException quotaExceeded(String message) {
         return new VaultException(HttpStatus.PAYLOAD_TOO_LARGE, "QUOTA_EXCEEDED", message);
     }
+
+    static VaultException conflict(String code, String message) {
+        return new VaultException(HttpStatus.CONFLICT, code, message);
+    }
 }

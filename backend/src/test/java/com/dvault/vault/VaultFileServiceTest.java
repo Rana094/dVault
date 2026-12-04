@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 @ExtendWith(MockitoExtension.class)
 class VaultFileServiceTest {
     @Mock VaultFileRepository files;
+    @Mock VaultFolderRepository folders;
     @Mock UserAccountRepository users;
     @Mock StorageProvider storage;
     StorageProperties properties;
@@ -33,7 +34,7 @@ class VaultFileServiceTest {
         properties = new StorageProperties();
         properties.setMaxFileSizeBytes(100L);
         properties.setUserQuotaBytes(150L);
-        service = new VaultFileService(files, users, storage, properties);
+        service = new VaultFileService(files, folders, users, storage, properties);
     }
 
     @Test
@@ -63,6 +64,7 @@ class VaultFileServiceTest {
     void sanitizesFilenamesOnRenameAndDeletesMetadataBeforeObject() {
         var entity = new VaultFile(mock(UserAccount.class), null, "vault/10/k1", "old.txt", "text/plain", 12L);
         when(files.findByIdAndOwnerId(5L, 10L)).thenReturn(Optional.of(entity));
+        when(folders.findByIdAndOwnerId(3L, 10L)).thenReturn(Optional.of(mock(VaultFolder.class)));
         when(files.saveAndFlush(entity)).thenReturn(entity);
 
         var updated = service.update(10L, 5L, new VaultDtos.FileUpdateInput("dir\\nested\\safe.txt", 3L, false));
