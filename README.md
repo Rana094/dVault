@@ -131,7 +131,7 @@ The **My vault** workspace screen provides drag-and-drop and file-picker uploads
 
 ## Folder organization
 
-`V005__folders.sql` adds the `folders` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, self-referential `parent_id` `ON DELETE RESTRICT`, `name`, `created_at`) and links `files.folder_id` to `folders.id` with `ON DELETE RESTRICT`. All `/api/folders` routes require authentication and CSRF on mutations.
+`V005__folders.sql` adds the `folders` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, self-referential `parent_id` `ON DELETE CASCADE`, `name`, `created_at`) and links `files.folder_id` to `folders.id` with `ON DELETE CASCADE` (service-level `DELETE /api/folders/{id}` still rejects nonempty folders with `409`). All `/api/folders` routes require authentication and CSRF on mutations.
 
 | Method | Path | Behavior |
 | --- | --- | --- |

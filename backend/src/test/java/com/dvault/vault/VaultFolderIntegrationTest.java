@@ -47,12 +47,19 @@ class VaultFolderIntegrationTest {
     @BeforeEach
     void setupAccounts() {
         files.deleteAll();
-        folders.deleteAll();
+        folders.deleteAllInBatch();
         users.deleteAll();
         registration.register(new AuthRequests.Credentials("folder-owner@example.com", "test-only-password"));
         registration.register(new AuthRequests.Credentials("folder-other@example.com", "test-only-password"));
         owner = new AccountPrincipal(users.findByEmail("folder-owner@example.com").orElseThrow());
         other = new AccountPrincipal(users.findByEmail("folder-other@example.com").orElseThrow());
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void cleanup() {
+        files.deleteAll();
+        folders.deleteAllInBatch();
+        users.deleteAll();
     }
 
     private long createFolder(AccountPrincipal principal, String name, Long parentId) throws Exception {
