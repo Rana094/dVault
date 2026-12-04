@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { AccountGate, Profile } from "./Account";
+import { Admin } from "./Admin";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
 import { VaultFiles } from "./vault/VaultFiles";
+import { Shares } from "./Shares";
 import { Dialog, ErrorNotice, Loading } from "./components";
 const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
 export function App() {
@@ -22,7 +24,7 @@ export function App() {
     void checkHealth();
   }, []);
   return (
-    <AccountGate>{() => <div className="layout">
+    <AccountGate>{(user) => <div className="layout">
       <a className="skip" href="#content">
         Skip to content
       </a>
@@ -31,7 +33,7 @@ export function App() {
           dVault<span>Your private workspace</span>
         </a>
         <nav aria-label="Main navigation">
-          {sections.map((name) => (
+          {(user.roles?.includes("ADMIN") ? [...sections, "Admin"] : sections).map((name) => (
             <button
               key={name}
               aria-current={section === name ? "page" : undefined}
@@ -55,9 +57,9 @@ export function App() {
           <h1>{section === "Overview" ? "Welcome to dVault" : section}</h1>
           <p>Keep your files organized and share them with confidence.</p>
         </section>
-        {section === "Profile" ? <Profile /> : section === "My vault" ? (
+        {section === "Admin" && user.roles?.includes("ADMIN") ? <Admin actorId={user.id} /> : section === "Profile" ? <Profile /> : section === "My vault" ? (
           <VaultFiles />
-        ) : section === "Short links" ? (
+        ) : section === "Shares" ? <Shares /> : section === "Short links" ? (
           <ShortLinks />
         ) : (
           <section className="panel" aria-labelledby="status-title">
