@@ -19,8 +19,55 @@ export type FilePage = {
   quotaBytes: number;
 };
 
-export const listFiles = (page: number) =>
-  request<FilePage>(`/api/files?page=${page}&size=10`);
+export type VaultFolder = {
+  id: number;
+  parentId: number | null;
+  name: string;
+  createdAt: string;
+};
+
+export type BreadcrumbItem = {
+  id: number;
+  name: string;
+};
+
+export type FolderListing = {
+  current: VaultFolder | null;
+  breadcrumbs: BreadcrumbItem[];
+  folders: VaultFolder[];
+};
+
+export const listFolders = (parentId: number | null = null) =>
+  request<FolderListing>(
+    parentId !== null ? `/api/folders?parentId=${parentId}` : "/api/folders",
+  );
+
+export const createFolder = (name: string, parentId: number | null = null) =>
+  request<VaultFolder>("/api/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, parentId, moveToRoot: false }),
+  });
+
+export const updateFolder = (
+  id: number,
+  input: { name?: string; parentId?: number | null; moveToRoot?: boolean },
+) =>
+  request<VaultFolder>(`/api/folders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+
+export const deleteFolder = (id: number) =>
+  request<void>(`/api/folders/${id}`, { method: "DELETE" });
+
+export const listFiles = (page: number, folderId: number | null = null) =>
+  request<FilePage>(
+    folderId !== null
+      ? `/api/files?page=${page}&size=10&folderId=${folderId}`
+      : `/api/files?page=${page}&size=10&rootOnly=true`,
+  );
 
 export const updateFile = (
   id: number,

@@ -84,10 +84,10 @@ class VaultFileIntegrationTest {
 
         mvc.perform(patch("/api/files/" + id).with(user(owner)).with(csrf())
                         .contentType("application/json")
-                        .content(mapper.writeValueAsString(Map.of("originalName", "renamed.txt", "folderId", 4))))
+                        .content(mapper.writeValueAsString(Map.of("originalName", "renamed.txt", "clearFolder", true))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.originalName").value("renamed.txt"))
-                .andExpect(jsonPath("$.folderId").value(4));
+                .andExpect(jsonPath("$.folderId").doesNotExist());
 
         mvc.perform(delete("/api/files/" + id).with(user(owner)).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get("/api/files/" + id).with(user(owner))).andExpect(status().isNotFound());

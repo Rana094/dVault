@@ -11,7 +11,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
-@RestControllerAdvice(assignableTypes = VaultFileController.class)
+@RestControllerAdvice(assignableTypes = {VaultFileController.class, VaultFolderController.class})
 public class VaultExceptionHandler {
 
     @ExceptionHandler(VaultException.class)
