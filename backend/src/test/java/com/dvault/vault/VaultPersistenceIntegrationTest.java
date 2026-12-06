@@ -89,7 +89,10 @@ class VaultPersistenceIntegrationTest {
             assertArrayEquals(payload, stream.readAllBytes());
         }
 
-        mvc.perform(get("/api/files/" + fileId + "/download").with(user(owner)))
+        var pendingDownload = mvc.perform(get("/api/files/" + fileId + "/download").with(user(owner)))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        mvc.perform(asyncDispatch(pendingDownload))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/octet-stream"))
                 .andExpect(content().bytes(payload));
