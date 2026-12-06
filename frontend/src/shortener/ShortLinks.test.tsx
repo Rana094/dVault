@@ -9,12 +9,14 @@ import {
 import { ShortLinks } from "./ShortLinks";
 import { ApiError } from "../api";
 import { deleteUrl, getUrl, listUrls, saveUrl } from "./api";
+
 vi.mock("./api", () => ({
   listUrls: vi.fn(),
   getUrl: vi.fn(),
   saveUrl: vi.fn(),
   deleteUrl: vi.fn(),
 }));
+
 const url = {
   id: 1,
   alias: "my-link",
@@ -29,6 +31,7 @@ const page = {
   totalElements: 1,
   totalPages: 1,
 };
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(listUrls).mockResolvedValue(page);
@@ -45,11 +48,13 @@ beforeEach(() => {
     },
   });
 });
+
 afterEach(cleanup);
+
 it("creates a link and reports the saved alias", async () => {
   vi.mocked(saveUrl).mockResolvedValue(url);
   render(<ShortLinks />);
-  await screen.findByText("/u/my-link");
+  await screen.findByRole("link", { name: /\/u\/my-link/ });
   fireEvent.change(screen.getByLabelText("Destination URL"), {
     target: { value: "https://example.com" },
   });
@@ -67,6 +72,7 @@ it("creates a link and reports the saved alias", async () => {
     undefined,
   );
 });
+
 it("loads details then saves an owner edit", async () => {
   vi.mocked(getUrl).mockResolvedValue(url);
   vi.mocked(saveUrl).mockResolvedValue({
@@ -75,9 +81,10 @@ it("loads details then saves an owner edit", async () => {
   });
   render(<ShortLinks />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Details for my-link" }),
+    await screen.findByRole("button", { name: "Actions for my-link" }),
   );
-  await screen.findByRole("heading", { name: "Link details" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit link" }));
+  await screen.findByRole("heading", { name: "Edit /u/my-link" });
   fireEvent.change(screen.getByLabelText("Destination URL"), {
     target: { value: "https://example.org" },
   });
@@ -89,12 +96,14 @@ it("loads details then saves an owner edit", async () => {
     1,
   );
 });
+
 it("confirms deletion and refreshes the collection", async () => {
   vi.mocked(deleteUrl).mockResolvedValue(undefined);
   render(<ShortLinks />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Delete my-link" }),
+    await screen.findByRole("button", { name: "Actions for my-link" }),
   );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   const dialog = screen.getByRole("dialog", { name: "Delete short link?" });
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Confirm delete" }),
@@ -103,12 +112,13 @@ it("confirms deletion and refreshes the collection", async () => {
   expect(deleteUrl).toHaveBeenCalledWith(1);
   expect(listUrls).toHaveBeenCalledTimes(2);
 });
+
 it("shows alias conflicts without discarding entered values", async () => {
   vi.mocked(saveUrl).mockRejectedValue(
     new ApiError(409, "That alias is already in use"),
   );
   render(<ShortLinks />);
-  await screen.findByText("/u/my-link");
+  await screen.findByRole("link", { name: /\/u\/my-link/ });
   fireEvent.change(screen.getByLabelText("Destination URL"), {
     target: { value: "https://example.com" },
   });
@@ -121,6 +131,7 @@ it("shows alias conflicts without discarding entered values", async () => {
   );
   expect(screen.getByLabelText("Alias (optional)")).toHaveValue("my-link");
 });
+
 it("shows session-required and empty states", async () => {
   vi.mocked(listUrls).mockRejectedValueOnce(
     new ApiError(401, "Authentication required"),
@@ -136,10 +147,9 @@ it("shows session-required and empty states", async () => {
     totalPages: 0,
   });
   fireEvent.click(screen.getByRole("button", { name: "Check session again" }));
-  expect(
-    await screen.findByText("No short links yet. Create your first one above."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("No short links yet")).toBeInTheDocument();
 });
+
 it("requests the next page without changing ownership parameters", async () => {
   vi.mocked(listUrls).mockResolvedValue({
     ...page,
@@ -153,10 +163,13 @@ it("requests the next page without changing ownership parameters", async () => {
 });
 
 it("exposes the public redirect link and its expired state", async () => {
-  vi.mocked(listUrls).mockResolvedValue({ ...page, content: [{ ...url, expiresAt: "2020-01-01T00:00:00Z" }] });
+  vi.mocked(listUrls).mockResolvedValue({
+    ...page,
+    content: [{ ...url, expiresAt: "2020-01-01T00:00:00Z" }],
+  });
   render(<ShortLinks />);
-  const link = await screen.findByRole("link", { name: "/u/my-link" });
+  const link = await screen.findByRole("link", { name: /\/u\/my-link/ });
   expect(link).toHaveAttribute("href", "/u/my-link");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  expect(screen.getByText("Expired")).toBeInTheDocument();
+  expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
 });
