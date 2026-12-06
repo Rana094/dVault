@@ -108,3 +108,13 @@
 .folder-row {
   background: #f8fbfa;
 }
+.vault-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.vault-tabs button[aria-selected="true"] {
+  background: #133e35;
+  color: white;
+  border-color: #133e35;
+}

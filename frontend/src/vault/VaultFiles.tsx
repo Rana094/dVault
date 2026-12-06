@@ -13,13 +13,20 @@ import {
   deleteFile,
   deleteFolder,
   downloadFileUrl,
+  downloadSharedFileUrl,
+  grantPermission,
   listFiles,
   listFolders,
+  listPermissions,
+  listSharedFiles,
+  revokePermission,
   updateFile,
   updateFolder,
   uploadFile,
   type FilePage,
+  type FilePermission,
   type FolderListing,
+  type SharedFilePage,
   type VaultFile,
   type VaultFolder,
 } from "./api";
@@ -32,10 +39,13 @@ function formatBytes(bytes: number): string {
 }
 
 export function VaultFiles() {
+  const [view, setView] = useState<"mine" | "shared">("mine");
   const [currentFolderId, setCurrentFolderId] = useState<number | null>(null);
   const [folderListing, setFolderListing] = useState<FolderListing>();
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<FilePage>();
+  const [sharedPage, setSharedPage] = useState(0);
+  const [sharedResult, setSharedResult] = useState<SharedFilePage>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
@@ -49,6 +59,10 @@ export function VaultFiles() {
   const [deleting, setDeleting] = useState<VaultFile>();
   const [editingFolder, setEditingFolder] = useState<VaultFolder>();
   const [deletingFolder, setDeletingFolder] = useState<VaultFolder>();
+  const [sharingFile, setSharingFile] = useState<VaultFile>();
+  const [permissions, setPermissions] = useState<FilePermission[]>([]);
+  const [grantEmail, setGrantEmail] = useState("");
+  const [permissionError, setPermissionError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -57,19 +71,23 @@ export function VaultFiles() {
     setError("");
     setSignedOut(false);
     try {
-      const [foldersRes, filesRes] = await Promise.all([
-        listFolders(currentFolderId),
-        listFiles(page, currentFolderId),
-      ]);
-      setFolderListing(foldersRes);
-      setResult(filesRes);
+      if (view === "shared") {
+        setSharedResult(await listSharedFiles(sharedPage));
+      } else {
+        const [foldersRes, filesRes] = await Promise.all([
+          listFolders(currentFolderId),
+          listFiles(page, currentFolderId),
+        ]);
+        setFolderListing(foldersRes);
+        setResult(filesRes);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setSignedOut(true);
       else setError(err instanceof Error ? err.message : "Could not load vault.");
     } finally {
       setLoading(false);
     }
-  }, [currentFolderId, page]);
+  }, [currentFolderId, page, sharedPage, view]);
 
   useEffect(() => {
     void load();
@@ -207,6 +225,51 @@ export function VaultFiles() {
     }
   }
 
+  async function openPermissions(file: VaultFile) {
+    setSharingFile(file);
+    setPermissionError("");
+    setGrantEmail("");
+    setBusy(true);
+    try {
+      setPermissions(await listPermissions(file.id));
+    } catch (err) {
+      setPermissions([]);
+      setPermissionError(err instanceof Error ? err.message : "Could not load permissions.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGrant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sharingFile || !grantEmail.trim()) return;
+    setBusy(true);
+    setPermissionError("");
+    try {
+      const created = await grantPermission(sharingFile.id, grantEmail.trim());
+      setPermissions((prev) => [...prev, created]);
+      setGrantEmail("");
+    } catch (err) {
+      setPermissionError(err instanceof Error ? err.message : "Could not grant permission.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevoke(granteeId: number) {
+    if (!sharingFile) return;
+    setBusy(true);
+    setPermissionError("");
+    try {
+      await revokePermission(sharingFile.id, granteeId);
+      setPermissions((prev) => prev.filter((p) => p.granteeId !== granteeId));
+    } catch (err) {
+      setPermissionError(err instanceof Error ? err.message : "Could not revoke permission.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (signedOut) {
     return (
       <section className="panel">
@@ -226,7 +289,7 @@ export function VaultFiles() {
     <section className="panel vault-panel" aria-labelledby="vault-title">
       <div className="vault-header">
         <h2 id="vault-title">My vault</h2>
-        {result && (
+        {view === "mine" && result && (
           <div className="quota-box" aria-label="Storage quota">
             <span>
               {formatBytes(result.usedBytes)} of {formatBytes(result.quotaBytes)} used ({quotaPct}%)
@@ -235,6 +298,77 @@ export function VaultFiles() {
           </div>
         )}
       </div>
+
+      <div className="vault-tabs" role="tablist" aria-label="Vault views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "mine"}
+          onClick={() => setView("mine")}
+        >
+          My files
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "shared"}
+          onClick={() => setView("shared")}
+        >
+          Shared with me
+        </button>
+      </div>
+
+      {view === "shared" ? (
+        loading ? (
+          <Loading>Loading shared files…</Loading>
+        ) : error ? (
+          <ErrorNotice message={error} retry={() => void load()} />
+        ) : !sharedResult || sharedResult.content.length === 0 ? (
+          <p>No files have been shared with you yet.</p>
+        ) : (
+          <>
+            <ul className="file-list" aria-label="Shared files">
+              {sharedResult.content.map((file) => (
+                <li key={file.id} className="file-row">
+                  <div>
+                    <strong>{file.originalName}</strong>
+                    <span className="file-meta">
+                      {formatBytes(file.sizeBytes)} · Shared by {file.ownerEmail} · {file.permission}
+                    </span>
+                  </div>
+                  <div className="file-actions">
+                    <a href={downloadSharedFileUrl(file.id)} download={file.originalName}>
+                      Download
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {sharedResult.totalPages > 1 && (
+              <div className="pager">
+                <button
+                  type="button"
+                  disabled={sharedPage === 0}
+                  onClick={() => setSharedPage((p) => Math.max(0, p - 1))}
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {sharedPage + 1} of {sharedResult.totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={sharedPage + 1 >= sharedResult.totalPages}
+                  onClick={() => setSharedPage((p) => p + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </>
+        )
+      ) : (
+        <>
 
       <nav className="breadcrumbs" aria-label="Folder breadcrumbs">
         <button type="button" onClick={() => openFolder(null)}>
@@ -342,6 +476,9 @@ export function VaultFiles() {
                       <a href={downloadFileUrl(file.id)} download={file.originalName}>
                         Download
                       </a>
+                      <button type="button" onClick={() => void openPermissions(file)}>
+                        Permissions
+                      </button>
                       <button type="button" onClick={() => setEditing(file)}>
                         Rename / Move
                       </button>
@@ -449,6 +586,44 @@ export function VaultFiles() {
           </div>
         )}
       </Dialog>
+
+      <Dialog open={!!sharingFile} title="File permissions" onClose={() => setSharingFile(undefined)}>
+        {sharingFile && (
+          <div className="vault-form">
+            <p>Manage read-only access for "{sharingFile.originalName}".</p>
+            <form className="folder-create" onSubmit={(e) => void handleGrant(e)}>
+              <input
+                type="email"
+                aria-label="User email to grant access"
+                placeholder="colleague@example.com"
+                value={grantEmail}
+                onChange={(e) => setGrantEmail(e.target.value)}
+                required
+              />
+              <button type="submit" disabled={busy || !grantEmail.trim()}>
+                Grant read access
+              </button>
+            </form>
+            {permissionError && <ErrorNotice message={permissionError} />}
+            {permissions.length === 0 ? (
+              <p>No users have been granted access to this file.</p>
+            ) : (
+              <ul className="file-list" aria-label="Granted users">
+                {permissions.map((perm) => (
+                  <li key={perm.id} className="file-row">
+                    <span>{perm.granteeEmail} ({perm.permission})</span>
+                    <button type="button" disabled={busy} onClick={() => void handleRevoke(perm.granteeId)}>
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </Dialog>
+        </>
+      )}
     </section>
   );
 }
