@@ -15,5 +15,6 @@ public class ShareController {
     @GetMapping public ShareService.SharePage list(@AuthenticationPrincipal AccountPrincipal user,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="10") int size) { return service.list(user.getAccountId(),page,size); }
     @GetMapping("/{id}") public ShareDtos.View get(@AuthenticationPrincipal AccountPrincipal user,@PathVariable Long id) { return service.get(user.getAccountId(),id); }
     @PutMapping("/{id}") public ShareDtos.View update(@AuthenticationPrincipal AccountPrincipal user,@PathVariable Long id,@Valid @RequestBody ShareDtos.Input input) { return service.update(user.getAccountId(),id,input); }
+    @PostMapping("/{id}/revoke") public ShareDtos.View revoke(@AuthenticationPrincipal AccountPrincipal user,@PathVariable Long id) { return service.revoke(user.getAccountId(),id); }
     @DeleteMapping("/{id}") @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT) public void delete(@AuthenticationPrincipal AccountPrincipal user,@PathVariable Long id) { service.delete(user.getAccountId(),id); }
 }

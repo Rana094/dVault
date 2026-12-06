@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
@@ -19,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties="dvault.sharing.code-hmac-key=test-only-hmac-key-at-least-32-bytes") @AutoConfigureMockMvc
+@SpringBootTest(properties={"dvault.sharing.code-hmac-key=test-only-hmac-key-at-least-32-bytes","spring.datasource.hikari.maximum-pool-size=4"}) @AutoConfigureMockMvc @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class ShareIntegrationTest {
     @TempDir static Path storageDir;
     @DynamicPropertySource static void storage(DynamicPropertyRegistry props) { props.add("dvault.storage.local.root-dir",()->storageDir.toString()); }
@@ -45,6 +46,10 @@ class ShareIntegrationTest {
         assertNotEquals(body.get("token").asText(),saved.tokenHash);
         assertNotEquals(body.get("code").asText(),saved.codeHash);
         return id;
+    }
+    @Test void recipientPageIsPublicButDoesNotExposeOtherServerRoutes() throws Exception {
+        mvc.perform(get("/s")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/s/anything")).andExpect(status().isUnauthorized());
     }
     @Test void ownerCrudNeverRevealsSecretsAgain() throws Exception {
         long id=create();
@@ -74,4 +79,22 @@ class ShareIntegrationTest {
         mvc.perform(delete("/api/files/"+fileId).with(user(owner)).with(csrf())).andExpect(status().isNoContent());
         assertTrue(shares.findById(id).isEmpty());
     }
+    @Test void revokeExpiredSharePreservesSettingsAndIsOwnerOnlyIdempotentAndCsrfProtected() throws Exception {
+        long id=create();
+        var share=shares.findById(id).orElseThrow();
+        var expiry=java.time.Instant.now().minusSeconds(60).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        share.expiresAt=expiry; shares.saveAndFlush(share);
+        mvc.perform(get("/api/shares/"+id).with(user(owner))).andExpect(jsonPath("$.codeEnabled").value(true));
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(other)).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner)).with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.revokedAt").isNotEmpty());
+        var first=shares.findById(id).orElseThrow();
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner)).with(csrf())).andExpect(status().isOk());
+        var again=shares.findById(id).orElseThrow();
+        assertEquals(first.revokedAt,again.revokedAt);
+        assertEquals(expiry,again.expiresAt); assertEquals(share.tokenHash,again.tokenHash);
+        assertEquals(share.codeHash,again.codeHash); assertEquals(0,again.downloadCount);
+    }
+
 }

@@ -97,7 +97,9 @@ class FilePermissionIntegrationTest {
                 .andExpect(jsonPath("$.content[0].id").value(fileId))
                 .andExpect(jsonPath("$.content[0].ownerEmail").value("perm-owner@example.com"));
 
-        mvc.perform(get("/api/shared-files/" + fileId + "/download").with(user(grantee)))
+        var pendingDownload = mvc.perform(get("/api/shared-files/" + fileId + "/download").with(user(grantee)))
+                .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(pendingDownload))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("attachment")))
                 .andExpect(content().bytes(payload));

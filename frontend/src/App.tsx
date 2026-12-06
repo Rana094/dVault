@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { AccountGate, Profile } from "./Account";
+import { Analytics } from "./Analytics";
 import { Admin } from "./Admin";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
 import { VaultFiles } from "./vault/VaultFiles";
+import { RecipientShare } from "./RecipientShare";
 import { Shares } from "./Shares";
 import { Dialog, ErrorNotice, Loading } from "./components";
 const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
@@ -23,6 +25,7 @@ export function App() {
   useEffect(() => {
     void checkHealth();
   }, []);
+  if (window.location.pathname === "/s") return <RecipientShare />;
   return (
     <AccountGate>{(user) => <div className="layout">
       <a className="skip" href="#content">
@@ -62,7 +65,7 @@ export function App() {
         ) : section === "Shares" ? <Shares /> : section === "Short links" ? (
           <ShortLinks />
         ) : (
-          <section className="panel" aria-labelledby="status-title">
+          <><Analytics /><section className="panel" aria-labelledby="status-title">
             <h2 id="status-title">Workspace status</h2>
             {health === "loading" ? (
               <Loading>Connecting to your workspace…</Loading>
@@ -75,10 +78,9 @@ export function App() {
               <p className="connected">● Server connected</p>
             )}
             <p>
-              Your account and short links are ready. File storage, sharing and
-              analytics will appear as their modules are released.
+              Your files, shares and short links are ready. Activity counts update after accepted redirects and authorized share downloads.
             </p>
-          </section>
+          </section></>
         )}
         <footer>Private by design. Built one step at a time.</footer>
       </main>
