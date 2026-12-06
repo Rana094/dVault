@@ -15,6 +15,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import type { ShortLinkDraft } from "../App";
 import { ApiError } from "../api";
 import {
   ActionMenu,
@@ -33,6 +34,7 @@ import {
   listUrls,
   saveUrl,
   type ShortUrl,
+  type UrlInput,
   type UrlPage,
 } from "./api";
 
@@ -46,13 +48,20 @@ function getLinkStatus(url: ShortUrl): LinkStatus {
 
 export function ShortLinks({
   searchFilter = "",
-}: { searchFilter?: string } = {}) {
+  initialDraft,
+  onDraftConsumed,
+}: {
+  searchFilter?: string;
+  initialDraft?: ShortLinkDraft;
+  onDraftConsumed?: () => void;
+} = {}) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<UrlPage>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [editing, setEditing] = useState<ShortUrl>();
+  const [draft, setDraft] = useState<ShortLinkDraft | undefined>(initialDraft);
   const [deleting, setDeleting] = useState<ShortUrl>();
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [localSearch, setLocalSearch] = useState("");
@@ -63,6 +72,13 @@ export function ShortLinks({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const form = useRef<HTMLFormElement>(null);
   const target = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialDraft) {
+      setEditing(undefined);
+      setDraft(initialDraft);
+    }
+  }, [initialDraft]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,10 +105,16 @@ export function ShortLinks({
 
   useEffect(() => {
     if (editing) target.current?.focus();
-  }, [editing]);
+    else if (draft) {
+      const aliasEl = document.getElementById("url-alias");
+      if (aliasEl instanceof HTMLInputElement) aliasEl.focus();
+    }
+  }, [editing, draft]);
 
   function reset() {
     setEditing(undefined);
+    setDraft(undefined);
+    onDraftConsumed?.();
     form.current?.reset();
     setFormError("");
     setFieldErrors({});
@@ -107,15 +129,16 @@ export function ShortLinks({
     setFieldErrors({});
     setMessage("");
     try {
-      const saved = await saveUrl(
-        {
-          targetUrl: data.get("targetUrl") as string,
-          alias: data.get("alias") as string,
-          expiresAt: expires ? new Date(expires).toISOString() : null,
-          active: data.get("active") === "on",
-        },
-        editing?.id,
-      );
+      const payload: UrlInput = {
+        targetUrl: data.get("targetUrl") as string,
+        alias: data.get("alias") as string,
+        expiresAt: expires ? new Date(expires).toISOString() : null,
+        active: data.get("active") === "on",
+      };
+      if (!editing && draft?.shareId) {
+        payload.shareId = draft.shareId;
+      }
+      const saved = await saveUrl(payload, editing?.id);
       reset();
       setMessage(`Saved /u/${saved.alias}`);
       await load();
@@ -135,6 +158,8 @@ export function ShortLinks({
     setFormError("");
     setFieldErrors({});
     try {
+      setDraft(undefined);
+      onDraftConsumed?.();
       setEditing(await getUrl(id));
     } catch (err) {
       setFormError(
@@ -201,6 +226,12 @@ export function ShortLinks({
     );
   }
 
+  const formKey = editing
+    ? `edit:${editing.id}`
+    : draft
+      ? `draft:${draft.shareId ?? ""}:${draft.targetUrl}`
+      : "new";
+
   return (
     <section aria-labelledby="short-links-title">
       <div className="page-header">
@@ -240,11 +271,32 @@ export function ShortLinks({
           redirect publicly until they expire.
         </p>
 
+        {!editing && draft && (
+          <div
+            className="status-banner"
+            role="status"
+            style={{ justifyContent: "space-between" }}
+          >
+            <span>
+              Shortening{" "}
+              <strong>{draft.shareLabel ?? "share link"}</strong> — destination
+              pre-filled. Pick an alias or leave blank to auto-generate.
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={reset}
+            >
+              Clear
+            </button>
+          </div>
+        )}
+
         {formError && <ErrorNotice message={formError} />}
 
         <form
           ref={form}
-          key={editing?.id ?? "new"}
+          key={formKey}
           onSubmit={(event) => void submit(event)}
         >
           <div className="field">
@@ -256,7 +308,7 @@ export function ShortLinks({
               type="url"
               required
               maxLength={2048}
-              defaultValue={editing?.targetUrl ?? ""}
+              defaultValue={editing?.targetUrl ?? draft?.targetUrl ?? ""}
               placeholder="https://example.com/your-long-link"
               aria-invalid={!!fieldErrors.targetUrl}
               aria-describedby={
@@ -432,6 +484,7 @@ export function ShortLinks({
                         {url.expiresAt
                           ? `Expires ${new Date(url.expiresAt).toLocaleString()}`
                           : "No expiry"}
+                        {url.shareId ? ` · Share #${url.shareId}` : ""}
                       </span>
                     </div>
                   </div>

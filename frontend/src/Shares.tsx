@@ -4,9 +4,11 @@ import {
   ChevronUp,
   ExternalLink,
   FolderOpen,
+  Link2,
   QrCode,
   Share2,
 } from "lucide-react";
+import type { ShortLinkDraft } from "./App";
 import { request } from "./api";
 import {
   CopyButton,
@@ -28,7 +30,7 @@ type ShareFile = {
 };
 
 type Created = {
-  share: { id: number; policy: string };
+  share: { id: number; policy: string; fileName?: string | null };
   token: string;
   code: string | null;
 };
@@ -36,7 +38,10 @@ type Created = {
 type ExpiryPreset = "never" | "1d" | "7d" | "30d" | "custom";
 type LimitPreset = "unlimited" | "1" | "5" | "10" | "custom";
 
-function computeExpiryIso(preset: ExpiryPreset, customValue: string): string | null {
+function computeExpiryIso(
+  preset: ExpiryPreset,
+  customValue: string,
+): string | null {
   if (preset === "never") return null;
   if (preset === "custom") {
     return customValue ? new Date(customValue).toISOString() : null;
@@ -45,7 +50,10 @@ function computeExpiryIso(preset: ExpiryPreset, customValue: string): string | n
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-function computeLimit(preset: LimitPreset, customValue: string): number | null {
+function computeLimit(
+  preset: LimitPreset,
+  customValue: string,
+): number | null {
   if (preset === "unlimited") return null;
   if (preset === "custom") {
     return customValue ? Number(customValue) : null;
@@ -53,7 +61,13 @@ function computeLimit(preset: LimitPreset, customValue: string): number | null {
   return Number(preset);
 }
 
-export function Shares({ initialFileId }: { initialFileId?: number } = {}) {
+export function Shares({
+  initialFileId,
+  onShortenShare,
+}: {
+  initialFileId?: number;
+  onShortenShare?: (draft: ShortLinkDraft) => void;
+} = {}) {
   const [files, setFiles] = useState<ShareFile[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string>(
     initialFileId ? String(initialFileId) : "",
@@ -477,8 +491,8 @@ export function Shares({ initialFileId }: { initialFileId?: number } = {}) {
                   Share created
                 </h3>
                 <p style={{ margin: 0, fontSize: 12.5, color: "#145a3a" }}>
-                  Save these credentials now. They are shown only once and
-                  cannot be retrieved later.
+                  Your link is ready. You can also copy, generate a QR code, or
+                  shorten it later from Your shares → Manage.
                 </p>
               </div>
 
@@ -564,7 +578,25 @@ export function Shares({ initialFileId }: { initialFileId?: number } = {}) {
                 </div>
               )}
 
-              <div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {onShortenShare && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      onShortenShare({
+                        targetUrl: recipientLink,
+                        shareId: created.share.id,
+                        shareLabel: created.share.fileName
+                          ? `Share #${created.share.id} (${created.share.fileName})`
+                          : `Share #${created.share.id}`,
+                      })
+                    }
+                  >
+                    <Link2 size={14} />
+                    <span>Shorten link</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -577,7 +609,10 @@ export function Shares({ initialFileId }: { initialFileId?: number } = {}) {
           )}
         </section>
 
-        <ShareManager revision={created?.share.id} />
+        <ShareManager
+          revision={created?.share.id}
+          onShortenShare={onShortenShare}
+        />
       </div>
 
       <QrCodeModal

@@ -40,6 +40,12 @@ export type WorkspaceSection =
   | "Settings"
   | "Admin";
 
+export type ShortLinkDraft = {
+  targetUrl: string;
+  shareId?: number;
+  shareLabel?: string;
+};
+
 type QuotaInfo = { usedBytes: number; quotaBytes: number };
 
 const navItems: { id: WorkspaceSection; label: string; icon: typeof LayoutGrid }[] = [
@@ -60,6 +66,7 @@ export function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [shareTargetFileId, setShareTargetFileId] = useState<number | undefined>();
+  const [shortLinkDraft, setShortLinkDraft] = useState<ShortLinkDraft | undefined>();
   const [health, setHealth] = useState<"loading" | "UP" | "error">("loading");
   const [quota, setQuota] = useState<QuotaInfo>();
 
@@ -105,6 +112,7 @@ export function App() {
             setCreateMenuOpen(false);
             setProfileMenuOpen(false);
             if (next !== "Transfers") setShareTargetFileId(undefined);
+            if (next !== "Short links") setShortLinkDraft(undefined);
           }}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
@@ -121,6 +129,12 @@ export function App() {
             setShareTargetFileId(fileId);
             setSection("Transfers");
           }}
+          shortLinkDraft={shortLinkDraft}
+          onShortenShare={(draft) => {
+            setShortLinkDraft(draft);
+            setSection("Short links");
+          }}
+          onClearShortLinkDraft={() => setShortLinkDraft(undefined)}
           health={health}
           onRetryHealth={() => void checkHealth()}
           quota={quota}
@@ -148,6 +162,9 @@ function WorkspaceInner({
   setSearchQuery,
   shareTargetFileId,
   onShareFile,
+  shortLinkDraft,
+  onShortenShare,
+  onClearShortLinkDraft,
   health,
   onRetryHealth,
   quota,
@@ -169,6 +186,9 @@ function WorkspaceInner({
   setSearchQuery: (q: string) => void;
   shareTargetFileId?: number;
   onShareFile: (fileId: number) => void;
+  shortLinkDraft?: ShortLinkDraft;
+  onShortenShare: (draft: ShortLinkDraft) => void;
+  onClearShortLinkDraft: () => void;
   health: "loading" | "UP" | "error";
   onRetryHealth: () => void;
   quota?: QuotaInfo;
@@ -424,10 +444,17 @@ function WorkspaceInner({
             />
           )}
           {section === "Transfers" && (
-            <Shares initialFileId={shareTargetFileId} />
+            <Shares
+              initialFileId={shareTargetFileId}
+              onShortenShare={onShortenShare}
+            />
           )}
           {section === "Short links" && (
-            <ShortLinks searchFilter={searchQuery} />
+            <ShortLinks
+              searchFilter={searchQuery}
+              initialDraft={shortLinkDraft}
+              onDraftConsumed={onClearShortLinkDraft}
+            />
           )}
           {section === "Analytics" && <Analytics />}
           {section === "Settings" && <Profile onSignOut={signOut} />}
