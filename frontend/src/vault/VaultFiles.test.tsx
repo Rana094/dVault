@@ -94,3 +94,80 @@ it("creates folders and navigates breadcrumbs", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Docs/ }));
   expect(await screen.findByRole("navigation", { name: "Folder breadcrumbs" })).toHaveTextContent("Root/ Docs");
 });
+
+it("grants/revokes permissions and renders shared-with-me files", async () => {
+  const emptyFolders = { current: null, breadcrumbs: [], folders: [] };
+  const samplePage = {
+    content: [
+      {
+        id: 11,
+        folderId: null,
+        originalName: "report.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        createdAt: "2026-12-06T10:00:00Z",
+      },
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    usedBytes: 1024,
+    quotaBytes: 10240,
+  };
+  const granted = {
+    id: 50,
+    fileId: 11,
+    granteeId: 2,
+    granteeEmail: "alice@example.com",
+    permission: "READ",
+    createdAt: "2026-12-06T10:05:00Z",
+  };
+  const sharedPage = {
+    content: [
+      {
+        id: 99,
+        originalName: "team-notes.txt",
+        contentType: "text/plain",
+        sizeBytes: 512,
+        ownerEmail: "bob@example.com",
+        permission: "READ",
+        sharedAt: "2026-12-06T10:06:00Z",
+      },
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+  };
+
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url.startsWith("/api/auth/csrf")) return Promise.resolve(new Response(JSON.stringify({ headerName: "X-CSRF-TOKEN", token: "tok" })));
+    if (url.startsWith("/api/folders")) return Promise.resolve(new Response(JSON.stringify(emptyFolders)));
+    if (url.startsWith("/api/files/11/permissions/2") && method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
+    if (url.startsWith("/api/files/11/permissions") && method === "POST") return Promise.resolve(new Response(JSON.stringify(granted), { status: 201 }));
+    if (url.startsWith("/api/files/11/permissions")) return Promise.resolve(new Response(JSON.stringify([])));
+    if (url.startsWith("/api/shared-files")) return Promise.resolve(new Response(JSON.stringify(sharedPage)));
+    return Promise.resolve(new Response(JSON.stringify(samplePage)));
+  });
+
+  render(<VaultFiles />);
+  fireEvent.click(await screen.findByRole("button", { name: "Permissions" }));
+  await screen.findByText("No users have been granted access to this file.");
+  const emailInput = screen.getByLabelText("User email to grant access");
+  fireEvent.change(emailInput, { target: { value: "alice@example.com" } });
+  fireEvent.submit(emailInput.closest("form")!);
+  expect(await screen.findByText("alice@example.com (READ)")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+  await waitFor(() => expect(screen.queryByText("alice@example.com (READ)")).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole("tab", { name: "Shared with me" }));
+  expect(await screen.findByText("team-notes.txt")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/api/shared-files/99/download",
+  );
+});

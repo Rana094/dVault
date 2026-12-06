@@ -141,6 +141,18 @@ The **My vault** workspace screen provides drag-and-drop and file-picker uploads
 | PATCH | `/api/folders/{id}` | `200` renamed/moved folder DTO; rejects self/descendant cycles with `409` |
 | DELETE | `/api/folders/{id}` | `204` after deleting empty folder; rejects nonempty folders with `409` |
 
+## Named-user file permissions
+
+`V006__file_permissions.sql` adds `file_permissions` (`file_id` FK `ON DELETE CASCADE`, `grantee_id` FK `ON DELETE CASCADE`, `permission` `'READ'`, unique `(file_id, grantee_id)`). `FilePermissionService` exposes `hasReadGrant(fileId, userId)` and `hasReadAccess(fileId, userId)` for sharing integration. Owners manage grants; grantees receive read-only access and cannot rename, move, delete, or reshare.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/files/{fileId}/permissions` | Owner-only `{email}` -> `201` `{id,fileId,granteeId,granteeEmail,permission,createdAt}` |
+| GET | `/api/files/{fileId}/permissions` | Owner-only `200` list of active grants |
+| DELETE | `/api/files/{fileId}/permissions/{granteeId}` | Owner-only `204` revoke |
+| GET | `/api/shared-files?page=0&size=10` | `200` paginated `{content,page,size,totalElements,totalPages}` of files shared with caller |
+| GET | `/api/shared-files/{fileId}/download` | `200` streamed attachment download for owner or grantee, otherwise `404` |
+
 ## Verification and collaboration
 
 Run `./mvnw -B verify` from `backend/` (after the frontend build) to execute full-context MockMvc tests against the PostgreSQL configured in the environment. There is no H2 fallback. Frontend checks are `npm ci`, `npm test` and `npm run build`. CI runs **Backend verification** with a fresh PostgreSQL 17 service and **Frontend verification** on PRs targeting develop/main and pushes to those branches. Required checks must be configured after the first successful workflow run, before merging. Integration tests count separately from service unit tests. Registration service tests cover password hashing/USER-only assignment, duplicate-email refusal, and a concurrent unique-constraint failure. PostgreSQL integration checks cover registration, validation and role injection, case-insensitive duplicates, real CSRF tokens, login persistence/session rotation, logout, admin authorization and suspension of existing sessions. CI starts on a clean database; local R2 verification also upgrades the previously initialized R1 database through Flyway. Applied migration checksums remain validated on subsequent startup.
