@@ -76,7 +76,9 @@ class VaultFileIntegrationTest {
                 .andExpect(jsonPath("$.usedBytes").value(content.length))
                 .andExpect(jsonPath("$.quotaBytes").value(1500));
 
-        mvc.perform(get("/api/files/" + id + "/download").with(user(owner)))
+        var pendingDownload = mvc.perform(get("/api/files/" + id + "/download").with(user(owner)))
+                .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(pendingDownload))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("attachment")))
