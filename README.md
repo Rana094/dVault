@@ -298,3 +298,120 @@ Render references: https://render.com/docs/deploy-hooks and https://api-docs.ren
 The owner Shares screen lists paginated shares, loads details, edits policy/password/expiry/download limit, and confirms irreversible revocation. POST `/api/shares/{id}/revoke` is owner-only and CSRF protected; it is idempotent and preserves all settings, including past expiry, counters and credential hashes. Code generation remains creation-only. Existing passwords can be retained with a blank replacement. Revoked shares cannot be reactivated.
 
 The public recipient screen is `/s`. Creation reveals a recipient URL `/s#<token>` once; the fragment stays in the browser and is never sent in the page request. Tokens/codes/passwords are sent only in same-origin CSRF-protected POST bodies, never browser storage. Recipients can paste a same-origin share URL, raw token or code, preview the authorized filename/size, then download an attachment. Passwords are optional for public shares; restricted shares offer sign-in and require an owner-granted read permission. Expired, revoked/limit, denied, missing, rate-limited and storage failures have explicit messages. Downloads revalidate access and reserve a slot; preview does not. Browser downloads materialize a blob (bounded by the configured server file-size limit), then revoke the object URL. The server continues streaming. Recipient links are private credentials: send them only to intended recipients. Analytics event contracts remain unchanged; A5 adds no analytics persistence.
+
+## Sharing design patterns (Factory and Strategy)
+
+### Factory pattern: `ShareLinkFactory`
+
+- **Problem:** Creating a share requires generating high-entropy secrets (`SecureRandom`), storing only non-reversible digests (`SHA-256` for 32-byte tokens, `HMAC-SHA256` with `SHARE_CODE_HMAC_KEY` for 10-byte uppercase codes), validating password byte bounds (`12` chars min, `72` UTF-8 bytes max), and BCrypt-hashing passwords while revealing raw secrets only once. Scattering this across controllers or services risks inconsistent digesting or accidental secret leaks.
+- **Participants:** `ShareService` (client), `ShareLinkFactory` (factory), `ShareLinkFactory.Generated` (redacted one-time credential carrier), `ShareLink` (product entity), `PasswordEncoder` (collaborator).
+- **Flow:** `ShareService.create()` delegates to `ShareLinkFactory.create(owner, file, input)`, which constructs `ShareLink`, computes digests and policy configuration (`configure`), and returns `Generated(link, token, code)` whose `toString()` redacts secrets. Updates reuse `configure()` without regenerating credentials.
+- **SOLID benefit:** Single Responsibility isolates credential generation/hashing from HTTP and persistence orchestration; Open/Closed lets credential formats or policy validation evolve in one place.
+- **Verified tests:** `ShareFactoryTest` (2 unit tests) and `ShareIntegrationTest` (6 integration tests).
+
+```mermaid
+classDiagram
+    class ShareService {
+        +create(owner, input) Created
+        +update(owner, id, input) View
+    }
+    class ShareLinkFactory {
+        -SecureRandom random
+        -PasswordEncoder passwords
+        -String codeKey
+        +create(owner, file, input) Generated
+        ~configure(share, input) void
+        ~codeDigest(code) String
+    }
+    class ShareLink {
+        +Policy policy
+        +String tokenHash
+        +String codeHash
+        +String passwordHash
+        +Instant expiresAt
+        +Long maxDownloads
+        +long downloadCount
+        +Instant revokedAt
+    }
+    ShareService --> ShareLinkFactory : delegates creation
+    ShareLinkFactory --> ShareLink : builds & configures
+```
+
+### Strategy pattern: `ShareAccessPolicy` and `ShareAccessService`
+
+- **Problem:** Shares support three distinct authorization rules (`PUBLIC`, `PASSWORD`, `RESTRICTED`), yet every share must unconditionally enforce expiration, revocation, and download limits before checking policy-specific rules. Embedding branching logic inside controllers or letting strategies skip common gates risks bypass vulnerabilities.
+- **Participants:** `ShareRedemptionService` (caller that derives server-side identity and `FilePermissionService.hasReadGrant` context), `ShareAccessService` (context/gatekeeper), `ShareAccessPolicy` (strategy interface), and concrete strategies `PublicAccess`, `PasswordAccess`, and `RestrictedAccess`.
+- **Flow:** `ShareAccessService.check(share, context)` enforces expiry (`410 SHARE_EXPIRED`), revocation and max-download limits (`410 SHARE_UNAVAILABLE`) first, then selects the matching `ShareAccessPolicy` via `ShareAccessPolicy.forPolicy(share.policy, passwords)` and evaluates `allows(share, context)` (`403 SHARE_DENIED` on failure).
+- **SOLID benefit:** Open/Closed and Single Responsibility keep each policy rule small, isolated, and independently testable while guaranteeing invariant lifecycle checks cannot be bypassed.
+- **Verified tests:** `SharePolicyTest` (4 unit tests), `ShareRedemptionIntegrationTest` (8 integration tests), and `SharingAndRedirectLifecycleIntegrationTest` (3 end-to-end integration tests).
+
+```mermaid
+classDiagram
+    class ShareRedemptionService {
+        +redeem(input, userId) Preview
+        +reserve(input, userId) Download
+    }
+    class ShareAccessService {
+        +check(share, context) void
+    }
+    class ShareAccessPolicy {
+        <<interface>>
+        +allows(share, context) boolean
+        +forPolicy(policy, passwords) ShareAccessPolicy
+    }
+    class PublicAccess {
+        +allows(share, context) boolean
+    }
+    class PasswordAccess {
+        +allows(share, context) boolean
+    }
+    class RestrictedAccess {
+        +allows(share, context) boolean
+    }
+    ShareRedemptionService --> ShareAccessService : builds server context
+    ShareAccessService --> ShareAccessPolicy : enforces gates then delegates
+    ShareAccessPolicy <|.. PublicAccess
+    ShareAccessPolicy <|.. PasswordAccess
+    ShareAccessPolicy <|.. RestrictedAccess
+```
+
+```mermaid
+flowchart TD
+    A["Redeem or Download request"] --> B["Lookup by token SHA-256 or code HMAC-SHA256 (404 if missing)"]
+    B --> C{"Expired? (expiresAt <= now)"}
+    C -- Yes --> D["410 SHARE_EXPIRED"]
+    C -- No --> E{"Revoked or downloadCount >= maxDownloads?"}
+    E -- Yes --> F["410 SHARE_UNAVAILABLE"]
+    E -- No --> G["Select ShareAccessPolicy strategy"]
+    G --> H["PUBLIC: allow"]
+    G --> I["PASSWORD: BCrypt match"]
+    G --> J["RESTRICTED: authenticated userId + I4 readGrant"]
+    H --> K["Authorized (preview or atomic reservation + ShareDownloadEvent)"]
+    I -- Match --> K
+    I -- Mismatch --> L["403 SHARE_DENIED"]
+    J -- Granted --> K
+    J -- Not granted --> L
+```
+
+## Sharing and shortener verification and demo evidence (A7)
+
+### Actual A3 Red/Green CI evidence
+
+- **Red CI run (failing test before fix):** [Actions run 47158995342](https://github.com/Rana094/dVault/actions/runs/47158995342) on PR #33 (commit `7f3d9f5`) — `SharePolicyTest.expiredSharesAreDeniedAcrossAllPolicies` genuinely failed prior to enforcing expiry across all strategies.
+- **Green CI run (after fix):** [Actions run 47159443362](https://github.com/Rana094/dVault/actions/runs/47159443362) on PR #33 (fix commit `03fcdf2`) — enforcing expiration before every access strategy turned both Backend and Frontend verification green.
+
+### Verified sharing and shortener test totals
+
+| Scope | Test classes | Executed tests |
+| --- | --- | ---: |
+| Sharing & shortener unit tests | `ShortUrlServiceTest` (3), `RedirectServiceTest` (4), `ShareFactoryTest` (2), `SharePolicyTest` (4), `RedemptionRateLimiterTest` (1) | 14 |
+| Sharing & shortener PostgreSQL integration tests | `ShortUrlIntegrationTest` (15), `ShareIntegrationTest` (6), `ShareRedemptionIntegrationTest` (8), `SharingAndRedirectLifecycleIntegrationTest` (3) | 32 |
+| Sharing & shortener frontend tests | `ShortLinks.test.tsx` (7), `Shares.test.tsx` (3), `ShareManager.test.tsx` (2), `RecipientShare.test.tsx` (8) | 20 |
+
+Combined repository verification after A7 (including merged I6 persistence tests): **103 backend tests** (36 unit, 67 PostgreSQL integration) and **42 frontend tests** across 11 Vitest files, with zero failures, errors or skips.
+
+### Sharing and shortener demo checklist
+
+1. **Short URL lifecycle & analytics:** Sign in, create a custom alias under **Short links**, open `/u/{alias}` anonymously (`302` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`), confirm **Overview** (`GET /api/analytics`) increments `clicks`, deactivate or expire the link (`410 URL_UNAVAILABLE`, no extra click), and delete it (`404`, historical clicks preserved).
+2. **Guest (`PUBLIC`) & `PASSWORD` share flows:** Upload a file in **My vault**, create a `PUBLIC` share (`maxDownloads=1`) and a `PASSWORD` share with code enabled, copy the one-time `/s#<token>` link and 20-character code, then hide credentials. Open `/s` without signing in: preview (`POST /api/public/shares/redeem`) leaves `downloadCount` and analytics at `0`; download (`POST /api/public/shares/download`) streams the exact file bytes and increments owner `downloads`; a second download hits `410 SHARE_UNAVAILABLE`. Test wrong password (`403 SHARE_DENIED`) vs valid password with the code (`200` preview and download).
+3. **Restricted (`RESTRICTED`) & revocation/expiry lifecycle:** Create a `RESTRICTED` share; confirm anonymous and ungranted users receive `403`. Grant read access to a second user in **My vault**, sign in as that user on `/s`, preview and download (`200`, owner `downloads` increments). Revoke the read grant (`403`), then revoke the share via `POST /api/shares/{id}/revoke` (`410 SHARE_UNAVAILABLE`). For an expired share (`410 SHARE_EXPIRED`), clear or extend expiry in **Shares** to verify reactivation works while revoked shares remain permanently locked.
