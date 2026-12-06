@@ -82,6 +82,54 @@ export const updateFile = (
 export const deleteFile = (id: number) =>
   request<void>(`/api/files/${id}`, { method: "DELETE" });
 
+export type FilePermission = {
+  id: number;
+  fileId: number;
+  granteeId: number;
+  granteeEmail: string;
+  permission: string;
+  createdAt: string;
+};
+
+export type SharedFile = {
+  id: number;
+  originalName: string;
+  contentType: string;
+  sizeBytes: number;
+  ownerEmail: string;
+  permission: string;
+  sharedAt: string;
+};
+
+export type SharedFilePage = {
+  content: SharedFile[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+};
+
+export const listPermissions = (fileId: number) =>
+  request<FilePermission[]>(`/api/files/${fileId}/permissions`);
+
+export const grantPermission = (fileId: number, email: string) =>
+  request<FilePermission>(`/api/files/${fileId}/permissions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+
+export const revokePermission = (fileId: number, granteeId: number) =>
+  request<void>(`/api/files/${fileId}/permissions/${granteeId}`, {
+    method: "DELETE",
+  });
+
+export const listSharedFiles = (page: number) =>
+  request<SharedFilePage>(`/api/shared-files?page=${page}&size=10`);
+
+export const downloadSharedFileUrl = (id: number) =>
+  `/api/shared-files/${id}/download`;
+
 export const downloadFileUrl = (id: number) => `/api/files/${id}/download`;
 
 export async function uploadFile(

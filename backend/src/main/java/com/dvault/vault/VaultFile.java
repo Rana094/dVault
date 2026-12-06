@@ -46,6 +46,7 @@ public class VaultFile {
     }
 
     public Long getId() { return id; }
+    public UserAccount getOwner() { return owner; }
     public Long getFolderId() { return folderId; }
     public String getObjectKey() { return objectKey; }
     public String getOriginalName() { return originalName; }

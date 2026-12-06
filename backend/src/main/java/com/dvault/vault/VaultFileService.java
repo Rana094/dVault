@@ -18,14 +18,17 @@ public class VaultFileService {
 
     private final VaultFileRepository files;
     private final VaultFolderRepository folders;
+    private final FilePermissionRepository permissions;
     private final UserAccountRepository users;
     private final StorageProvider storage;
     private final StorageProperties properties;
 
     public VaultFileService(VaultFileRepository files, VaultFolderRepository folders,
-                            UserAccountRepository users, StorageProvider storage, StorageProperties properties) {
+                            FilePermissionRepository permissions, UserAccountRepository users,
+                            StorageProvider storage, StorageProperties properties) {
         this.files = files;
         this.folders = folders;
+        this.permissions = permissions;
         this.users = users;
         this.storage = storage;
         this.properties = properties;
@@ -99,8 +102,10 @@ public class VaultFileService {
     }
 
     @Transactional(readOnly = true)
-    public DownloadStream openDownload(long ownerId, long fileId) {
-        VaultFile file = requireOwned(ownerId, fileId);
+    public DownloadStream openDownload(long userId, long fileId) {
+        VaultFile file = files.findByIdAndOwnerId(fileId, userId)
+                .or(() -> permissions.findByFileIdAndGranteeId(fileId, userId).map(FilePermission::getFile))
+                .orElseThrow(() -> VaultException.notFound("File not found"));
         return new DownloadStream(FileView.from(file), storage.get(file.getObjectKey()));
     }
 
