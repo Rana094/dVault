@@ -5,6 +5,7 @@ import { Admin } from "./Admin";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
 import { VaultFiles } from "./vault/VaultFiles";
+import { RecipientShare } from "./RecipientShare";
 import { Shares } from "./Shares";
 import { Dialog, ErrorNotice, Loading } from "./components";
 const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
@@ -24,6 +25,7 @@ export function App() {
   useEffect(() => {
     void checkHealth();
   }, []);
+  if (window.location.pathname === "/s") return <RecipientShare />;
   return (
     <AccountGate>{(user) => <div className="layout">
       <a className="skip" href="#content">

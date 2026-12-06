@@ -33,6 +33,11 @@ public class ShareService {
         if(input.revoked() && share.revokedAt==null) share.revokedAt=Instant.now();
         return ShareDtos.View.from(share);
     }
+    @Transactional public ShareDtos.View revoke(Long owner,Long id) {
+        var share=shares.lockOwned(id,owner).orElseThrow(this::missing);
+        if(share.revokedAt==null) share.revokedAt=Instant.now();
+        return ShareDtos.View.from(share);
+    }
     @Transactional public void delete(Long owner,Long id) { shares.delete(shares.lockOwned(id,owner).orElseThrow(this::missing)); }
     private ShareLink owned(Long owner,Long id) { return shares.findByIdAndOwnerId(id,owner).orElseThrow(this::missing); }
     private ShareException missing() { return new ShareException(404,"SHARE_NOT_FOUND","Share or file not found"); }

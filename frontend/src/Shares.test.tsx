@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { request } from "./api";
 import { Shares } from "./Shares";
+vi.mock("./ShareManager",()=>({ShareManager:()=>null}));
 vi.mock("./api",()=>({request:vi.fn()}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 it("creates password share and hides one-time credentials",async()=>{
