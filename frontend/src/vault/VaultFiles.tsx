@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -6,9 +7,13 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
+  ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Download,
   FolderOpen,
   FolderPlus,
@@ -59,6 +64,45 @@ import {
 
 type SortKey = "name" | "date" | "size";
 
+type FolderChildrenState = {
+  loading: boolean;
+  error?: string;
+  folders: VaultFolder[];
+  files: VaultFile[];
+  totalFiles: number;
+};
+
+function sortFolders(list: VaultFolder[], sortKey: SortKey): VaultFolder[] {
+  return [...list].sort((a, b) =>
+    sortKey === "date"
+      ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
+      : a.name.localeCompare(b.name),
+  );
+}
+
+function sortFiles(list: VaultFile[], sortKey: SortKey): VaultFile[] {
+  return [...list].sort((a, b) => {
+    if (sortKey === "size") return b.sizeBytes - a.sizeBytes;
+    if (sortKey === "date")
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    return a.originalName.localeCompare(b.originalName);
+  });
+}
+
+function TreeGuides({ depth }: { depth: number }) {
+  if (depth <= 0) return null;
+  return (
+    <span className="tree-indent" aria-hidden="true">
+      {Array.from({ length: depth }, (_, i) => (
+        <span
+          key={i}
+          className={`tree-guide${i === depth - 1 ? " last" : ""}`}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function VaultFiles({
   initialView = "mine",
   searchFilter = "",
@@ -81,6 +125,10 @@ export function VaultFiles({
   const [result, setResult] = useState<FilePage>();
   const [sharedPage, setSharedPage] = useState(0);
   const [sharedResult, setSharedResult] = useState<SharedFilePage>();
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+  const [childrenByFolder, setChildrenByFolder] = useState<
+    Record<number, FolderChildrenState>
+  >({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
@@ -101,6 +149,49 @@ export function VaultFiles({
   const [permissionError, setPermissionError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const expandedIdsRef = useRef<Set<number>>(expandedIds);
+  expandedIdsRef.current = expandedIds;
+
+  const loadFolderChildren = useCallback(async (folderId: number) => {
+    setChildrenByFolder((prev) => ({
+      ...prev,
+      [folderId]: {
+        loading: true,
+        folders: prev[folderId]?.folders ?? [],
+        files: prev[folderId]?.files ?? [],
+        totalFiles: prev[folderId]?.totalFiles ?? 0,
+      },
+    }));
+    try {
+      const [subFolders, subFiles] = await Promise.all([
+        listFolders(folderId),
+        listFiles(0, folderId),
+      ]);
+      setChildrenByFolder((prev) => ({
+        ...prev,
+        [folderId]: {
+          loading: false,
+          folders: subFolders.folders,
+          files: subFiles.content,
+          totalFiles: subFiles.totalElements,
+        },
+      }));
+    } catch (err) {
+      setChildrenByFolder((prev) => ({
+        ...prev,
+        [folderId]: {
+          loading: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not load folder contents.",
+          folders: [],
+          files: [],
+          totalFiles: 0,
+        },
+      }));
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,6 +207,10 @@ export function VaultFiles({
         ]);
         setFolderListing(foldersRes);
         setResult(filesRes);
+        const openIds = Array.from(expandedIdsRef.current);
+        if (openIds.length > 0) {
+          void Promise.all(openIds.map((id) => loadFolderChildren(id)));
+        }
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setSignedOut(true);
@@ -124,7 +219,7 @@ export function VaultFiles({
     } finally {
       setLoading(false);
     }
-  }, [currentFolderId, page, sharedPage, view]);
+  }, [currentFolderId, page, sharedPage, view, loadFolderChildren]);
 
   useEffect(() => {
     void load();
@@ -133,8 +228,38 @@ export function VaultFiles({
   function openFolder(folderId: number | null) {
     setCurrentFolderId(folderId);
     setPage(0);
+    setExpandedIds(new Set());
+    setChildrenByFolder({});
     setActionError("");
     setStatusMessage("");
+  }
+
+  function toggleExpand(folderId: number) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) {
+        next.delete(folderId);
+      } else {
+        next.add(folderId);
+        void loadFolderChildren(folderId);
+      }
+      return next;
+    });
+  }
+
+  function toggleExpandAll(topFolders: VaultFolder[]) {
+    if (topFolders.length === 0) return;
+    const allExpanded = topFolders.every((f) => expandedIds.has(f.id));
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      const next = new Set(expandedIds);
+      for (const folder of topFolders) {
+        next.add(folder.id);
+        void loadFolderChildren(folder.id);
+      }
+      setExpandedIds(next);
+    }
   }
 
   async function handleCreateFolder(event: FormEvent<HTMLFormElement>) {
@@ -264,6 +389,11 @@ export function VaultFiles({
     setActionError("");
     try {
       await deleteFolder(deletingFolder.id);
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(deletingFolder.id);
+        return next;
+      });
       setStatusMessage(`Deleted folder ${deletingFolder.name}`);
       setDeletingFolder(undefined);
       await load();
@@ -329,23 +459,37 @@ export function VaultFiles({
   }
 
   const effectiveSearch = (searchFilter || localSearch).trim().toLowerCase();
+  const breadcrumbs = folderListing?.breadcrumbs ?? [];
+  const currentPathLabel = useMemo(() => {
+    if (breadcrumbs.length === 0) return "Root";
+    return `Root / ${breadcrumbs.map((b) => b.name).join(" / ")}`;
+  }, [breadcrumbs]);
 
   const visibleFolders = useMemo(() => {
-    const list = [...(folderListing?.folders ?? [])];
+    const list = folderListing?.folders ?? [];
     const filtered = effectiveSearch
-      ? list.filter((f) => f.name.toLowerCase().includes(effectiveSearch))
+      ? list.filter((f) => {
+          if (f.name.toLowerCase().includes(effectiveSearch)) return true;
+          const loaded = childrenByFolder[f.id];
+          if (!loaded) return false;
+          return (
+            loaded.folders.some((sf) =>
+              sf.name.toLowerCase().includes(effectiveSearch),
+            ) ||
+            loaded.files.some(
+              (file) =>
+                file.originalName.toLowerCase().includes(effectiveSearch) ||
+                file.contentType.toLowerCase().includes(effectiveSearch),
+            )
+          );
+        })
       : list;
-    filtered.sort((a, b) =>
-      sortKey === "date"
-        ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
-        : a.name.localeCompare(b.name),
-    );
-    return filtered;
-  }, [folderListing?.folders, effectiveSearch, sortKey]);
+    return sortFolders(filtered, sortKey);
+  }, [folderListing?.folders, childrenByFolder, effectiveSearch, sortKey]);
 
   const visibleFiles = useMemo(() => {
     if (tabFilter === "folders") return [];
-    const list = [...(result?.content ?? [])];
+    const list = result?.content ?? [];
     const filtered = effectiveSearch
       ? list.filter(
           (f) =>
@@ -353,13 +497,7 @@ export function VaultFiles({
             f.contentType.toLowerCase().includes(effectiveSearch),
         )
       : list;
-    filtered.sort((a, b) => {
-      if (sortKey === "size") return b.sizeBytes - a.sizeBytes;
-      if (sortKey === "date")
-        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
-      return a.originalName.localeCompare(b.originalName);
-    });
-    return filtered;
+    return sortFiles(filtered, sortKey);
   }, [result?.content, effectiveSearch, sortKey, tabFilter]);
 
   const visibleShared = useMemo(() => {
@@ -379,6 +517,27 @@ export function VaultFiles({
     });
     return filtered;
   }, [sharedResult?.content, effectiveSearch, sortKey]);
+
+  const knownFolderOptions = useMemo(() => {
+    const entries: { id: number; path: string }[] = [];
+    const seen = new Set<number>();
+
+    function collect(folders: VaultFolder[], parentPath: string) {
+      for (const folder of sortFolders(folders, "name")) {
+        if (seen.has(folder.id)) continue;
+        seen.add(folder.id);
+        const path = `${parentPath} / ${folder.name}`;
+        entries.push({ id: folder.id, path });
+        const children = childrenByFolder[folder.id];
+        if (children && children.folders.length > 0) {
+          collect(children.folders, path);
+        }
+      }
+    }
+
+    collect(folderListing?.folders ?? [], currentPathLabel);
+    return entries;
+  }, [folderListing?.folders, childrenByFolder, currentPathLabel]);
 
   function folderMenuItems(folder: VaultFolder): MenuItem[] {
     return [
@@ -438,6 +597,203 @@ export function VaultFiles({
     return items;
   }
 
+  function renderFileRow(file: VaultFile, depth: number, locationPath: string) {
+    return (
+      <tr
+        key={`file-${depth}-${file.id}`}
+        className={depth > 0 ? "tree-nested-row" : undefined}
+      >
+        <td>
+          <div className="tree-row-cell">
+            <TreeGuides depth={depth} />
+            <span className="tree-spacer" aria-hidden="true" />
+            <FileTypeIcon
+              name={file.originalName}
+              contentType={file.contentType}
+            />
+            <div style={{ minWidth: 0 }}>
+              <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>
+                {file.originalName}
+              </span>
+              <span className="row-subtext">
+                {locationPath} · {file.contentType}
+              </span>
+            </div>
+          </div>
+        </td>
+        <td>{formatShortDate(file.createdAt)}</td>
+        <td>{formatBytes(file.sizeBytes)}</td>
+        <td className="table-actions-cell">
+          <ActionMenu
+            label={`Actions for ${file.originalName}`}
+            items={fileMenuItems(file)}
+          />
+        </td>
+      </tr>
+    );
+  }
+
+  function renderFolderTree(
+    folder: VaultFolder,
+    depth: number,
+    parentPath: string,
+  ): ReactNode {
+    const isExpanded = expandedIds.has(folder.id);
+    const childState = childrenByFolder[folder.id];
+    const folderPath = `${parentPath} / ${folder.name}`;
+
+    const nestedFolders = childState
+      ? sortFolders(
+          effectiveSearch
+            ? childState.folders.filter((sf) =>
+                sf.name.toLowerCase().includes(effectiveSearch),
+              )
+            : childState.folders,
+          sortKey,
+        )
+      : [];
+    const nestedFiles =
+      childState && tabFilter !== "folders"
+        ? sortFiles(
+            effectiveSearch
+              ? childState.files.filter(
+                  (file) =>
+                    file.originalName.toLowerCase().includes(effectiveSearch) ||
+                    file.contentType.toLowerCase().includes(effectiveSearch),
+                )
+              : childState.files,
+            sortKey,
+          )
+        : [];
+
+    return (
+      <Fragment key={`folder-${depth}-${folder.id}`}>
+        <tr className={depth > 0 ? "tree-nested-row" : undefined}>
+          <td>
+            <div className="tree-row-cell">
+              <TreeGuides depth={depth} />
+              <button
+                type="button"
+                className="tree-toggle"
+                aria-expanded={isExpanded}
+                aria-label={
+                  isExpanded
+                    ? `Collapse folder ${folder.name}`
+                    : `Expand folder ${folder.name}`
+                }
+                onClick={() => toggleExpand(folder.id)}
+              >
+                {isExpanded ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronRight size={14} />
+                )}
+              </button>
+              <FileTypeIcon name={folder.name} isFolder />
+              <div style={{ minWidth: 0 }}>
+                <button
+                  type="button"
+                  className="row-title-btn"
+                  onClick={() => openFolder(folder.id)}
+                >
+                  {folder.name}
+                </button>
+                <span className="row-subtext">
+                  {folderPath} · Folder #{folder.id}
+                </span>
+              </div>
+            </div>
+          </td>
+          <td>{formatShortDate(folder.createdAt)}</td>
+          <td>—</td>
+          <td className="table-actions-cell">
+            <ActionMenu
+              label={`Actions for folder ${folder.name}`}
+              items={folderMenuItems(folder)}
+            />
+          </td>
+        </tr>
+
+        {isExpanded && (
+          <>
+            {childState?.loading ? (
+              <tr className="tree-nested-row tree-meta-row">
+                <td colSpan={4}>
+                  <div className="tree-row-cell">
+                    <TreeGuides depth={depth + 1} />
+                    <span className="tree-spacer" aria-hidden="true" />
+                    <span>Loading {folder.name}…</span>
+                  </div>
+                </td>
+              </tr>
+            ) : childState?.error ? (
+              <tr className="tree-nested-row tree-meta-row">
+                <td colSpan={4}>
+                  <div className="tree-row-cell">
+                    <TreeGuides depth={depth + 1} />
+                    <span className="tree-spacer" aria-hidden="true" />
+                    <span>{childState.error}</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => void loadFolderChildren(folder.id)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ) : nestedFolders.length === 0 && nestedFiles.length === 0 ? (
+              <tr className="tree-nested-row tree-meta-row">
+                <td colSpan={4}>
+                  <div className="tree-row-cell">
+                    <TreeGuides depth={depth + 1} />
+                    <span className="tree-spacer" aria-hidden="true" />
+                    <span>
+                      {effectiveSearch
+                        ? "No matching items in this folder."
+                        : "Empty folder"}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              <>
+                {nestedFolders.map((sub) =>
+                  renderFolderTree(sub, depth + 1, folderPath),
+                )}
+                {nestedFiles.map((file) =>
+                  renderFileRow(file, depth + 1, folderPath),
+                )}
+                {childState &&
+                  tabFilter !== "folders" &&
+                  childState.totalFiles > childState.files.length && (
+                    <tr className="tree-nested-row tree-meta-row">
+                      <td colSpan={4}>
+                        <div className="tree-row-cell">
+                          <TreeGuides depth={depth + 1} />
+                          <span className="tree-spacer" aria-hidden="true" />
+                          <button
+                            type="button"
+                            className="row-title-btn"
+                            style={{ fontSize: 12.5, color: "var(--accent)" }}
+                            onClick={() => openFolder(folder.id)}
+                          >
+                            Open {folder.name} to view all{" "}
+                            {childState.totalFiles} files…
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+              </>
+            )}
+          </>
+        )}
+      </Fragment>
+    );
+  }
+
   if (signedOut) {
     return (
       <section className="surface" aria-labelledby="vault-signed-out">
@@ -455,8 +811,10 @@ export function VaultFiles({
     result && result.quotaBytes > 0
       ? Math.min(100, Math.round((result.usedBytes / result.quotaBytes) * 100))
       : 0;
-  const breadcrumbs = folderListing?.breadcrumbs ?? [];
   const totalShown = visibleFolders.length + visibleFiles.length;
+  const allTopExpanded =
+    visibleFolders.length > 0 &&
+    visibleFolders.every((f) => expandedIds.has(f.id));
 
   return (
     <section aria-labelledby="vault-title">
@@ -688,7 +1046,9 @@ export function VaultFiles({
             <div className="dropzone-copy">
               <UploadCloud size={17} aria-hidden="true" />
               <span>
-                Drag and drop a file here, or select one from your device.
+                Drag and drop a file here to upload into{" "}
+                <strong>{currentPathLabel}</strong>, or choose one from your
+                device.
               </span>
             </div>
             <div>
@@ -734,6 +1094,25 @@ export function VaultFiles({
               )}
             </div>
             <div className="toolbar-group">
+              {displayMode === "list" && visibleFolders.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => toggleExpandAll(visibleFolders)}
+                >
+                  {allTopExpanded ? (
+                    <>
+                      <ChevronsDownUp size={14} />
+                      <span>Collapse all</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronsUpDown size={14} />
+                      <span>Expand all</span>
+                    </>
+                  )}
+                </button>
+              )}
               <select
                 aria-label="Sort items"
                 value={sortKey}
@@ -831,7 +1210,8 @@ export function VaultFiles({
                     {folder.name}
                   </button>
                   <span className="row-subtext">
-                    Folder · {formatShortDate(folder.createdAt)}
+                    {currentPathLabel} / {folder.name} ·{" "}
+                    {formatShortDate(folder.createdAt)}
                   </span>
                 </div>
               ))}
@@ -851,7 +1231,7 @@ export function VaultFiles({
                     {file.originalName}
                   </span>
                   <span className="row-subtext">
-                    {formatBytes(file.sizeBytes)} ·{" "}
+                    {currentPathLabel} · {formatBytes(file.sizeBytes)} ·{" "}
                     {formatShortDate(file.createdAt)}
                   </span>
                 </div>
@@ -869,63 +1249,12 @@ export function VaultFiles({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleFolders.map((folder) => (
-                    <tr key={`folder-${folder.id}`}>
-                      <td>
-                        <div className="row-name-cell">
-                          <FileTypeIcon name={folder.name} isFolder />
-                          <div>
-                            <button
-                              type="button"
-                              className="row-title-btn"
-                              onClick={() => openFolder(folder.id)}
-                            >
-                              {folder.name}
-                            </button>
-                            <span className="row-subtext">
-                              Folder #{folder.id}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>{formatShortDate(folder.createdAt)}</td>
-                      <td>—</td>
-                      <td className="table-actions-cell">
-                        <ActionMenu
-                          label={`Actions for folder ${folder.name}`}
-                          items={folderMenuItems(folder)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                  {visibleFiles.map((file) => (
-                    <tr key={`file-${file.id}`}>
-                      <td>
-                        <div className="row-name-cell">
-                          <FileTypeIcon
-                            name={file.originalName}
-                            contentType={file.contentType}
-                          />
-                          <div>
-                            <span style={{ fontWeight: 500 }}>
-                              {file.originalName}
-                            </span>
-                            <span className="row-subtext">
-                              {file.contentType}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>{formatShortDate(file.createdAt)}</td>
-                      <td>{formatBytes(file.sizeBytes)}</td>
-                      <td className="table-actions-cell">
-                        <ActionMenu
-                          label={`Actions for ${file.originalName}`}
-                          items={fileMenuItems(file)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {visibleFolders.map((folder) =>
+                    renderFolderTree(folder, 0, currentPathLabel),
+                  )}
+                  {visibleFiles.map((file) =>
+                    renderFileRow(file, 0, currentPathLabel),
+                  )}
                 </tbody>
               </table>
             </div>
@@ -968,6 +1297,15 @@ export function VaultFiles({
             onClose={() => setNewFolderOpen(false)}
           >
             <form onSubmit={(e) => void handleCreateFolder(e)}>
+              <p
+                style={{
+                  marginTop: 0,
+                  fontSize: 12.5,
+                  color: "var(--text-secondary)",
+                }}
+              >
+                Location: <strong>{currentPathLabel}</strong>
+              </p>
               <Field
                 id="new-folder-name"
                 label="Folder name"
@@ -1000,14 +1338,29 @@ export function VaultFiles({
                   defaultValue={editing.originalName}
                   required
                 />
-                <Field
-                  id="edit-folder-id"
-                  name="folderId"
-                  label="Folder ID (leave blank for root)"
-                  type="number"
-                  min={1}
-                  defaultValue={editing.folderId ?? ""}
-                />
+                <div className="field">
+                  <label htmlFor="edit-folder-id">Destination folder</label>
+                  <select
+                    id="edit-folder-id"
+                    name="folderId"
+                    defaultValue={editing.folderId ?? ""}
+                  >
+                    <option value="">Root</option>
+                    {editing.folderId !== null &&
+                      !knownFolderOptions.some(
+                        (opt) => opt.id === editing.folderId,
+                      ) && (
+                        <option value={editing.folderId}>
+                          Current folder (#{editing.folderId})
+                        </option>
+                      )}
+                    {knownFolderOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.path} (#{opt.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <button
                   type="submit"
                   className="btn btn-primary"
@@ -1056,14 +1409,31 @@ export function VaultFiles({
                   defaultValue={editingFolder.name}
                   required
                 />
-                <Field
-                  id="edit-parent-id"
-                  name="parentId"
-                  label="Parent folder ID (leave blank for root)"
-                  type="number"
-                  min={1}
-                  defaultValue={editingFolder.parentId ?? ""}
-                />
+                <div className="field">
+                  <label htmlFor="edit-parent-id">Parent folder</label>
+                  <select
+                    id="edit-parent-id"
+                    name="parentId"
+                    defaultValue={editingFolder.parentId ?? ""}
+                  >
+                    <option value="">Root</option>
+                    {editingFolder.parentId !== null &&
+                      !knownFolderOptions.some(
+                        (opt) => opt.id === editingFolder.parentId,
+                      ) && (
+                        <option value={editingFolder.parentId}>
+                          Current parent (#{editingFolder.parentId})
+                        </option>
+                      )}
+                    {knownFolderOptions
+                      .filter((opt) => opt.id !== editingFolder.id)
+                      .map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.path} (#{opt.id})
+                        </option>
+                      ))}
+                  </select>
+                </div>
                 <button
                   type="submit"
                   className="btn btn-primary"
