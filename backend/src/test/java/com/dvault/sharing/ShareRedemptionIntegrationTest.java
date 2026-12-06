@@ -65,6 +65,15 @@ class ShareRedemptionIntegrationTest {
         assertEquals(1,repository.findById(share.share().id()).orElseThrow().downloadCount);
         var published=events.stream(ShareDownloadEvent.class).toList();assertEquals(1,published.size());
         assertEquals(fileId,published.get(0).fileId());assertEquals(owner.getAccountId(),published.get(0).ownerId());
+
+        // Fetch transfer mode omits Content-Disposition: attachment to avoid download-extension hijacking
+        var fetchShare=create(ShareLink.Policy.PUBLIC,1L);
+        var pendingFetch=mvc.perform(postJson("download",token(fetchShare,null)).header("X-Dvault-Transfer","fetch"))
+            .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(pendingFetch)).andExpect(status().isOk()).andExpect(content().bytes(bytes))
+            .andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Type","application/vnd.dvault.blob"))
+            .andExpect(header().doesNotExist("Content-Disposition"));
     }
     @Test void passwordProtectedCodesRequireCorrectPassword() throws Exception {
         var share=create(ShareLink.Policy.PASSWORD,null);

@@ -108,6 +108,7 @@ export function RecipientShare() {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
+          "X-Dvault-Transfer": "fetch",
           [csrf.headerName]: csrf.token,
         },
         body: JSON.stringify({
@@ -123,10 +124,11 @@ export function RecipientShare() {
           detail,
         );
       }
-      const blob = await response.blob();
+      const buffer = await response.arrayBuffer();
+      const blob = new Blob([buffer], { type: "application/octet-stream" });
       if (preview.sizeBytes > 0 && blob.size === 0) {
         throw new Error(
-          "The browser received an empty download response. Please try again.",
+          "The browser received an empty download response. If a browser download manager extension is enabled, pause it for this site and try again.",
         );
       }
       if (revokeTimer.current) window.clearTimeout(revokeTimer.current);
