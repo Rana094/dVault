@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { App } from "./App";
 import { Field } from "./components";
+vi.mock("./Analytics",()=>({Analytics:()=>null}));
 vi.mock("./Account", () => ({ AccountGate: ({children}: {children: (user: object) => unknown}) => children({}), Profile: () => null }));
 const fetchMock = vi.fn();
 beforeEach(() => {
