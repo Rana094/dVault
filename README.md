@@ -63,6 +63,15 @@ There are no default accounts or public admin signup. Initial ADMIN access must 
 erDiagram
     users ||--o{ user_roles : has
     roles ||--o{ user_roles : grants
+    users ||--o{ short_urls : owns
+    users ||--o{ folders : owns
+    folders ||--o{ folders : contains
+    users ||--o{ files : owns
+    folders ||--o{ files : stores
+    files ||--o{ file_permissions : grants
+    users ||--o{ file_permissions : receives
+    files ||--o{ share_links : shares
+    users ||--o{ share_links : creates
     users {
         bigint id PK
         varchar email UK
@@ -78,9 +87,58 @@ erDiagram
         bigint user_id PK,FK
         bigint role_id PK,FK
     }
+    short_urls {
+        bigint id PK
+        bigint owner_id FK
+        varchar alias UK
+        varchar target_url
+        timestamptz expires_at
+        boolean active
+    }
+    folders {
+        bigint id PK
+        bigint owner_id FK
+        bigint parent_id FK
+        varchar name
+        timestamptz created_at
+    }
+    files {
+        bigint id PK
+        bigint owner_id FK
+        bigint folder_id FK
+        varchar object_key UK
+        varchar original_name
+        varchar content_type
+        bigint size_bytes
+        timestamptz created_at
+    }
+    file_permissions {
+        bigint id PK
+        bigint file_id FK
+        bigint grantee_id FK
+        varchar permission
+        timestamptz created_at
+    }
+    share_links {
+        bigint id PK
+        bigint file_id FK
+        bigint owner_id FK
+        varchar token_hash UK
+        varchar code_hash UK
+        varchar policy
+        varchar password_hash
+        timestamptz expires_at
+        bigint max_downloads
+        bigint download_count
+        timestamptz revoked_at
+    }
 ```
 
-Deleting a user cascades to its role assignments; deleting a referenced role is restricted. Future file/share foreign-key behavior remains to be agreed before those migrations.
+Deleting a user cascades to `user_roles`, `short_urls`, `folders`, `files`, `file_permissions`, and `share_links`; deleting a referenced role is restricted. Deleting a file cascades to `file_permissions` and `share_links`. Service-level folder deletion rejects nonempty folders with `409 FOLDER_NOT_EMPTY`.
+
+### Storage design and non-atomic compensation
+
+`StorageProvider` demonstrates the **Adapter** pattern (`LocalStorageProvider` for named volumes and `S3StorageProvider` for private S3-compatible buckets), keeping `VaultFileService` decoupled from filesystem or AWS SDK APIs. Uploads acquire a per-user `FOR UPDATE` lock on `users` to enforce quotas transactionally, stream to storage with a hard byte cap, and then persist metadata; if metadata persistence fails, `VaultFileService` performs best-effort compensating `storage.delete(objectKey)` so no orphan object remains. Deletions flush metadata removal inside `@Transactional` before calling `storage.delete(objectKey)`, so a failed object deletion rolls back the database transaction rather than losing metadata.
 
 ## Short link management
 
