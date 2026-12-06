@@ -180,3 +180,13 @@ The workspace now restores the server session, offers registration/sign-in/sign-
 ## Administration
 
 ADMIN accounts can open Administration to view paginated users and real aggregate user/file/storage totals. `GET /api/admin/users?page=0&size=10`, `GET /api/admin/summary` and `PATCH /api/admin/users/{id}/status` (`{status:"ACTIVE"|"SUSPENDED"}`) require ADMIN; status changes also require CSRF. No passwords, hashes or object keys appear in responses. Self-suspension returns 409, missing users 404, invalid pagination 400. The existing per-request status filter rejects suspended accounts and invalidates their sessions on their next request. Reactivation permits a new login. Admin status does not grant private-file read access. The UI asks for confirmation before changing status. No public admin provisioning or role editing was added.
+
+## Gated CI and Render configuration
+
+PRs to develop/main and pushes to those branches run Frontend verification, PostgreSQL-backed Backend verification and Docker verification. Docker CI builds the multi-stage image, waits for compose health, checks `/api/health`, restarts the app and checks health again; its volumes are disposable. Require all three verification checks in branch protection. Only a verified push to main triggers Render deployment, serialized without canceling an active deployment. No PR receives deploy secrets and no pull_request_target workflow is used.
+
+Configure a Git-backed Render Docker web service using repository root Dockerfile and branch main. Disable Render native auto-deploy to prevent duplicate triggers. Set health path `/api/health`, runtime `SERVER_PORT=8080`, `COOKIE_SECURE=true`, PostgreSQL DB_URL/DB_USERNAME/DB_PASSWORD, and private durable S3 storage settings from `.env.example` (STORAGE_MODE=s3). Never use the ephemeral Render filesystem for production files. Set a stable private SHARE_CODE_HMAC_KEY if codes are enabled. Configure any costs and resources manually.
+
+GitHub Actions secrets: RENDER_DEPLOY_HOOK_URL and RENDER_API_KEY. Repository variables: RENDER_SERVICE_ID and RENDER_PUBLIC_URL (HTTPS origin). The deployment script validates main-push context, invokes the hook with the verified commit SHA, waits for that commit's deploy to become live through the Render API, then checks public health. Hook acceptance alone is not deployment success. Missing configuration fails explicitly. No deployment has been performed or claimed by this configuration PR; production credentials, service setup and actual release/smoke evidence remain required.
+
+Render references: https://render.com/docs/deploy-hooks and https://api-docs.render.com/reference/list-deploys.
