@@ -72,7 +72,7 @@ class VaultPersistenceIntegrationTest {
     @Test
     void persistsUploadedBytesAcrossRestartedStorageAdapter() throws Exception {
         byte[] payload = "durable-volume-payload".getBytes(StandardCharsets.UTF_8);
-        var part = new MockMultipartFile("file", "durable.txt", "text/plain", payload);
+        var part = new MockMultipartFile("file", "durable.txt", "not-a-valid-mime", payload);
 
         var created = mvc.perform(multipart("/api/files").file(part).with(user(owner)).with(csrf()))
                 .andExpect(status().isCreated())
@@ -88,6 +88,7 @@ class VaultPersistenceIntegrationTest {
 
         mvc.perform(get("/api/files/" + fileId + "/download").with(user(owner)))
                 .andExpect(status().isOk())
+                .andExpect(content().contentType("application/octet-stream"))
                 .andExpect(content().bytes(payload));
     }
 

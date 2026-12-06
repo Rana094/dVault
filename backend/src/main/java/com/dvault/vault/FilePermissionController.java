@@ -4,12 +4,9 @@ import com.dvault.security.AccountPrincipal;
 import com.dvault.vault.FilePermissionService.GrantRequest;
 import com.dvault.vault.FilePermissionService.PermissionView;
 import com.dvault.vault.FilePermissionService.SharedFilePage;
-import java.io.InputStream;
 import java.net.URI;
 import java.util.List;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -59,18 +56,6 @@ public class FilePermissionController {
     @GetMapping("/api/shared-files/{fileId}/download")
     public ResponseEntity<StreamingResponseBody> downloadShared(@AuthenticationPrincipal AccountPrincipal user,
                                                                 @PathVariable Long fileId) {
-        var download = files.openDownload(user.getAccountId(), fileId);
-        var meta = download.metadata();
-        StreamingResponseBody body = output -> {
-            try (InputStream in = download.stream()) {
-                in.transferTo(output);
-            }
-        };
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, FilenameSanitizer.attachmentHeader(meta.originalName()))
-                .header("X-Content-Type-Options", "nosniff")
-                .contentType(MediaType.parseMediaType(meta.contentType()))
-                .contentLength(meta.sizeBytes())
-                .body(body);
+        return VaultFileController.streamResponse(files.openDownload(user.getAccountId(), fileId));
     }
 }
