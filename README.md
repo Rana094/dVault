@@ -32,6 +32,16 @@ On Linux/macOS use `export` for environment variables and `./mvnw` for Maven. Fo
 2. Start cleanly: `docker compose up --build -d` and verify `docker compose ps` shows both `postgres` and `app` healthy, and `curl -fsS http://localhost:8080/api/health` returns `{"status":"UP"}`.
 3. Verify restart durability: register/sign in, upload a file, run `docker compose restart` (or `docker compose down && docker compose up -d` without `-v`), then confirm the account, file metadata, and downloaded bytes remain intact.
 
+## Optional monitoring (Prometheus and Grafana)
+
+Actuator exposes only `/actuator/health` (`show-details=never`) and `/actuator/prometheus` (`read_only`), while public process health remains at `/api/health`. Both Actuator endpoints reject anonymous callers (`401`) and regular `USER` accounts (`403`). Authenticated `ADMIN` sessions can read both endpoints; when `METRICS_SCRAPE_TOKEN` (at least 16 UTF-8 bytes) is configured, `MetricsScrapeFilter` also authorizes `GET /actuator/prometheus` via constant-time Bearer token verification (`ROLE_METRICS_SCRAPER`) without granting access to `/api/**`.
+
+`DvaultMetricsListener` listens to committed `ShortUrlClickEvent` and `ShareDownloadEvent` domain events (`AFTER_COMMIT`) and increments two low-cardinality Micrometer counters (`dvault_short_url_redirects_total` and `dvault_share_downloads_total`) with no user IDs, aliases, tokens, or emails as tags.
+
+1. Set non-placeholder `METRICS_SCRAPE_TOKEN` (at least 16 characters) and `GRAFANA_ADMIN_PASSWORD` in `.env`.
+2. Start the optional stack: `docker compose --profile monitoring up --build -d` (default `docker compose up --build -d` keeps Prometheus and Grafana disabled).
+3. Verify Prometheus target `dvault-app` is `UP` at `http://127.0.0.1:9090/targets`, and open the pre-provisioned **dVault Application Overview** dashboard in Grafana at `http://127.0.0.1:3000`.
+
 ## Architecture and shared contracts
 
 - Backend: Java 21 / Spring Boot, Spring Security, JPA, Flyway and PostgreSQL. Feature packages are `com.dvault.auth`, `user`, `vault`, `storage`, `sharing`, `shortener`, `analytics`, `admin`, `security`, and `common`. Add packages when implementing their features. Controllers call services; services own transactions and use repositories/adapters. Return DTOs, never entities or storage object keys.
