@@ -1,0 +1,42 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AccountGate } from "./Account";
+import { ApiError } from "./api";
+import * as auth from "./auth";
+vi.mock("./auth", () => ({ currentSession: vi.fn(), login: vi.fn(), logout: vi.fn(), register: vi.fn() }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+const user = { id: 1, email: "alice@example.com", roles: ["USER" as const] };
+it("guards workspace, signs in and removes content after sign out", async () => {
+  vi.mocked(auth.currentSession).mockRejectedValue(new ApiError(401, "Sign in"));
+  vi.mocked(auth.login).mockResolvedValue(user);
+  vi.mocked(auth.logout).mockResolvedValue();
+  render(<AccountGate>{() => <p>Private workspace</p>}</AccountGate>);
+  expect(screen.queryByText("Private workspace")).not.toBeInTheDocument();
+  await screen.findByRole("button", { name: "Sign in" });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: user.email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-test-password" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
+  expect(await screen.findByText("Private workspace")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByRole("button", { name: "Sign in" });
+  expect(screen.queryByText("Private workspace")).not.toBeInTheDocument();
+});
+it("registration asks for explicit sign in and clears password", async () => {
+  vi.mocked(auth.currentSession).mockRejectedValue(new ApiError(401, "Sign in"));
+  vi.mocked(auth.register).mockResolvedValue(user);
+  render(<AccountGate>{() => <p>Private workspace</p>}</AccountGate>);
+  fireEvent.click(await screen.findByRole("button", { name: "Create an account" }));
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: user.email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-test-password" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Create account" }).closest("form")!);
+  await screen.findByText("Account created. Sign in to continue.");
+  expect(screen.getByLabelText("Password")).toHaveValue("");
+  expect(auth.login).not.toHaveBeenCalled();
+});
+it("removes private content when protected API reports session expiration", async () => {
+  vi.mocked(auth.currentSession).mockResolvedValue(user);
+  render(<AccountGate>{() => <p>Private workspace</p>}</AccountGate>);
+  await screen.findByText("Private workspace");
+  window.dispatchEvent(new Event("dvault:session-ended"));
+  await waitFor(() => expect(screen.queryByText("Private workspace")).not.toBeInTheDocument());
+});

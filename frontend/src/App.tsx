@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
+import { AccountGate, Profile } from "./Account";
+import { Admin } from "./Admin";
 import { request } from "./api";
 import { ShortLinks } from "./shortener/ShortLinks";
+import { VaultFiles } from "./vault/VaultFiles";
+import { Shares } from "./Shares";
 import { Dialog, ErrorNotice, Loading } from "./components";
-const sections = ["Overview", "My vault", "Shares", "Short links"] as const;
+const sections = ["Overview", "My vault", "Shares", "Short links", "Profile"] as const;
 export function App() {
   const [section, setSection] = useState<string>("Overview");
   const [health, setHealth] = useState<"loading" | "UP" | "error">("loading");
@@ -20,7 +24,7 @@ export function App() {
     void checkHealth();
   }, []);
   return (
-    <div className="layout">
+    <AccountGate>{(user) => <div className="layout">
       <a className="skip" href="#content">
         Skip to content
       </a>
@@ -29,7 +33,7 @@ export function App() {
           dVault<span>Your private workspace</span>
         </a>
         <nav aria-label="Main navigation">
-          {sections.map((name) => (
+          {(user.roles?.includes("ADMIN") ? [...sections, "Admin"] : sections).map((name) => (
             <button
               key={name}
               aria-current={section === name ? "page" : undefined}
@@ -53,7 +57,9 @@ export function App() {
           <h1>{section === "Overview" ? "Welcome to dVault" : section}</h1>
           <p>Keep your files organized and share them with confidence.</p>
         </section>
-        {section === "Short links" ? (
+        {section === "Admin" && user.roles?.includes("ADMIN") ? <Admin actorId={user.id} /> : section === "Profile" ? <Profile /> : section === "My vault" ? (
+          <VaultFiles />
+        ) : section === "Shares" ? <Shares /> : section === "Short links" ? (
           <ShortLinks />
         ) : (
           <section className="panel" aria-labelledby="status-title">
@@ -69,9 +75,8 @@ export function App() {
               <p className="connected">● Server connected</p>
             )}
             <p>
-              The workspace foundation is ready. Accounts, file storage, sharing
-              and short links will become available as their modules are
-              released.
+              Your account and short links are ready. File storage, sharing and
+              analytics will appear as their modules are released.
             </p>
           </section>
         )}
@@ -80,6 +85,6 @@ export function App() {
       <Dialog open={about} title="About dVault" onClose={() => setAbout(false)}>
         <p>A private workspace for files, secure sharing and short links.</p>
       </Dialog>
-    </div>
+    </div>}</AccountGate>
   );
 }

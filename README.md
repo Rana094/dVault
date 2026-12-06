@@ -24,6 +24,14 @@ cd ../backend
 
 On Linux/macOS use `export` for environment variables and `./mvnw` for Maven. For interactive frontend development run `npm run dev` inside `frontend`; Vite proxies `/api` and `/u` to port 8080. The frontend build is copied into the Spring Boot jar when built before Maven. Production uses the same origin; `java -jar backend/target/dvault-0.1.0-SNAPSHOT.jar` serves the built workspace at port 8080.
 
+## Docker and Compose
+
+`Dockerfile` builds the React frontend (`node:24-alpine`), packages the Spring Boot fat JAR (`eclipse-temurin:21-jdk-alpine`), and runs as a non-root user (`dvault`) on `eclipse-temurin:21-jre-alpine` with an `/api/health` healthcheck. `docker-compose.yml` starts PostgreSQL 17 and the application with named volumes `dvault_pgdata` (database state) and `dvault_storage` (local vault objects at `/var/lib/dvault/storage`).
+
+1. Copy `.env.example` to `.env` and set non-placeholder `DB_USERNAME` and `DB_PASSWORD` (plus optional `STORAGE_MODE=s3` and `STORAGE_S3_*` variables for a private S3-compatible bucket).
+2. Start cleanly: `docker compose up --build -d` and verify `docker compose ps` shows both `postgres` and `app` healthy, and `curl -fsS http://localhost:8080/api/health` returns `{"status":"UP"}`.
+3. Verify restart durability: register/sign in, upload a file, run `docker compose restart` (or `docker compose down && docker compose up -d` without `-v`), then confirm the account, file metadata, and downloaded bytes remain intact.
+
 ## Architecture and shared contracts
 
 - Backend: Java 21 / Spring Boot, Spring Security, JPA, Flyway and PostgreSQL. Feature packages are `com.dvault.auth`, `user`, `vault`, `storage`, `sharing`, `shortener`, `analytics`, `admin`, `security`, and `common`. Add packages when implementing their features. Controllers call services; services own transactions and use repositories/adapters. Return DTOs, never entities or storage object keys.
@@ -76,7 +84,7 @@ Deleting a user cascades to its role assignments; deleting a referenced role is 
 
 ## Short link management
 
-The **Short links** navigation item provides an account-scoped create/list/detail/edit/delete screen with generated/custom aliases, expiration and active settings, pagination, validation, error/empty/loading states, and deletion confirmation. A signed-out session sees a sign-in notice; account forms remain in the account UI module. Public redirects and click analytics are not implemented in this slice, so reserved `/u/{alias}` paths are displayed as text rather than working redirect links.
+The **Short links** navigation item provides an account-scoped create/list/detail/edit/delete screen with generated/custom aliases, expiration and active settings, pagination, validation, error/empty/loading states, and deletion confirmation. A signed-out session sees a sign-in notice; account forms remain in the account UI module. Public `/u/{alias}` redirects are implemented with expiry and active checks. Click events are published; analytics persistence is scheduled for R6.
 
 All `/api/urls` operations require a session, and mutations require CSRF. The owner comes exclusively from the authenticated principal. Another account receives 404 for detail/update/delete and cannot see the resource in its list. Request bodies cannot select an owner.
 
@@ -98,12 +106,97 @@ Aliases are stripped/lowercased and must match `[a-z0-9][a-z0-9_-]{2,31}`. A bla
 
 Alok publishes typed click/download events; Rana owns persistence/listeners. Each event carries a UUID `eventId`, UTC `occurredAt`, `ownerId` and `linkId`; downloads also carry `fileId`. No token, code, password or target URL belongs in an event. Publishers emit within their domain transaction, and analytics listeners process only after successful commit in their own transaction. Analytics persistence must enforce unique event IDs for idempotency; a failed listener must not turn a completed redirect/download into a reported failure. The analytics module must document and test recovery of failed event persistence before release. Clicks count accepted redirects; download counts represent atomically reserved authorized attempts, including failed streams. Sharing owns reservation enforcement; analytics never authorizes access. These are proposed integration contracts for peer review, not claims of implemented analytics.
 
+## Public share redemption and download (A4)
+
+POST `/api/public/shares/redeem` and POST `/api/public/shares/download` accept JSON `{token?,code?,password?}` with exactly one credential. Fetch `/api/auth/csrf` first and send its header with same-origin cookies; CSRF is required even for guests. Never put passwords, codes or tokens in query parameters. Redeem returns `{filename,sizeBytes,policy,expiresAt}` without consuming a slot. Download rechecks all rules and returns a streamed octet-stream attachment with no-store, no-referrer and nosniff headers. The recipient UI is A5.
+
+Token lookup hashes the raw token; code lookup normalizes uppercase and uses the stable HMAC key. Password policy uses BCrypt; restricted policy uses the authenticated account and I4's actual read-grant query. Owner/grantee private-file endpoints remain separate; knowing a share ID is insufficient. Missing/unknown credentials return 404, denied password/grant 403, expired/revoked/limit 410, invalid body 400 and rate limit 429 with Retry-After. Suspended logged-in users remain rejected by the session status filter.
+
+The bounded in-memory limiter allows 20 valid-body attempts per remote IP per minute across redeem/download (configurable via `dvault.sharing.attempts-per-minute`), including successes; it ignores spoofable forwarded headers. It caps active IP buckets at 10,000 and expires old windows. Limits reset on process restart and are per replica: a trusted shared edge limiter is required before scaling behind proxies. No public GET redemption/download route exists, and no credentials are logged.
+
+Download reservation takes a PostgreSQL pessimistic row lock, revalidates policy/expiry/revocation/limit, increments download_count and publishes ShareDownloadEvent inside the same transaction. Share updates/deletes take the same row lock to avoid stale counters. The reservation commits before object storage opens; failed reads/streams still consume the authorized slot. Storage failures before streaming return generic 503 without leaking object keys. R6 listeners must process the typed UUID/time/owner/link/file event AFTER_COMMIT with idempotent persistence. A4 does not persist analytics. Concurrent-limit and failed-storage integration tests exercise these semantics.
+
+## Share configuration (A3)
+
+The Shares screen creates an owner-only share for an uploaded file. Choose PUBLIC, PASSWORD or RESTRICTED, optional future UTC expiry/download limit and optional share code. Credentials are revealed only in the creation response (no-store); list/detail/update never return tokens, codes or hashes. Hide credentials after saving them. Public redemption/download is now provided by the A4 APIs described above; recipient forms remain A5. Restricted policy input never creates a read grant.
+
+Authenticated API: POST `/api/shares` -> 201 `{share,token,code}`; GET `/api/shares?page=0&size=10` -> `{content,page,size,totalElements,totalPages}`; GET/PUT/DELETE `/api/shares/{id}` -> 200/200/204. Mutation input is `{fileId,policy,password?,expiresAt?,maxDownloads?,codeEnabled?,revoked?}`. PUT preserves credentials, cannot change file or code-enabled state, retains an existing PASSWORD hash when password is blank, and can revoke irreversibly with `revoked:true`. Replacing a password requires 12 characters minimum and 72 UTF-8 bytes maximum. View fields: `{id,fileId,policy,expiresAt,maxDownloads,downloadCount,revokedAt}`. Non-owners receive 404; unauthenticated 401; CSRF denial 403; invalid input 400. Pagination is bounded at 100.
+
+Factory: ShareLinkFactory centralizes SecureRandom token/code generation, SHA-256 token digest, HMAC-SHA256 code digest and BCrypt password configuration. Tokens use 32 random bytes, codes 10 random bytes represented as 20 uppercase hexadecimal characters. Optional code creation requires a private stable `SHARE_CODE_HMAC_KEY` of at least 32 UTF-8 bytes; otherwise code-enabled creation returns 503, while token-only creation works. Changing that key invalidates existing codes. Never log or commit credentials. A4 code redemption uses the bounded attempt limiter described above.
+
+Strategy: ShareAccessPolicy selects public, BCrypt password or authenticated-read-grant checks. ShareAccessService applies expiry/revocation/download-limit gates before every strategy, preventing bypass. Its internal context must be built only from server-verified identity and I4 grants, never request flags. A4 atomically reserves download counts before streaming; policy strategies themselves never increment counts. Policy and Factory tests cover both allowed and denied contexts.
+
+`V004__share_links.sql` adds file/owner foreign keys, unique digests, policy/password and positive-limit constraints and owner/file indexes. File/user deletion cascades share metadata. Migration version is provisional until Rana coordinates merge order with Issac's unmerged V004 folders migration; final versions must be globally unique before merge and applied migrations must remain immutable.
+
 ## Object storage adapter
 
-`com.dvault.storage.StorageProvider` defines the Adapter contract for generating server-controlled object keys (`vault/{ownerId}/{uuid}`), streaming uploads and downloads without buffering entire payloads, checking existence, and deleting objects. `LocalStorageProvider` writes atomically via a temporary file inside `STORAGE_LOCAL_DIR` (default `./storage/vault`) and blocks path traversal. `S3StorageProvider` streams to a private S3-compatible bucket (`STORAGE_MODE=s3` with `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`, optional `STORAGE_S3_ENDPOINT`, and `STORAGE_S3_PATH_STYLE`) without public ACLs. Both adapters enforce `STORAGE_MAX_FILE_SIZE_BYTES` (default `26214400` bytes / 25 MiB) and clean up partial or mismatched uploads; database metadata transactions and compensating cleanup for non-atomic DB/object writes belong to the file management service.
+`com.dvault.storage.StorageProvider` defines the Adapter contract for generating server-controlled object keys (`vault/{ownerId}/{uuid}`), streaming uploads and downloads without buffering entire payloads, checking existence, and deleting objects. `LocalStorageProvider` writes atomically via a temporary file inside `STORAGE_LOCAL_DIR` (default `./storage/vault`) and blocks path traversal. `S3StorageProvider` streams to a private S3-compatible bucket (`STORAGE_MODE=s3` with `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`, optional `STORAGE_S3_ENDPOINT`, and `STORAGE_S3_PATH_STYLE`) without public ACLs. Both adapters enforce `STORAGE_MAX_FILE_SIZE_BYTES` (default `26214400` bytes / 25 MiB) and clean up partial or mismatched uploads.
+
+## Vault file management
+
+The **My vault** workspace screen provides drag-and-drop and file-picker uploads with progress tracking, per-user quota display (`STORAGE_USER_QUOTA_BYTES`, default `262144000` bytes / 250 MiB), download links, rename/move dialogs, and delete confirmation. All `/api/files` routes require an authenticated session, and mutations require CSRF.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/files` | `multipart/form-data` (`file`, optional `folderId`) -> `201` file DTO (`objectKey` omitted) and `Location` |
+| GET | `/api/files?page=0&size=10` | `200` `{content,page,size,totalElements,totalPages,usedBytes,quotaBytes}` |
+| GET | `/api/files/{id}` | `200` owner file DTO, otherwise `404` |
+| GET | `/api/files/{id}/download` | `200` streamed bytes with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` |
+| PATCH | `/api/files/{id}` | `200` updated file DTO (`originalName`, `folderId`, `clearFolder`) |
+| DELETE | `/api/files/{id}` | `204` after deleting metadata and stored object |
+
+`V003__files.sql` creates the `files` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, nullable `folder_id`, unique `object_key`, `original_name`, `content_type`, `size_bytes`, `created_at`). Quota checks lock the owner row transactionally; if metadata persistence fails after `StorageProvider.put`, the service triggers compensating object deletion.
+
+## Folder organization
+
+`V005__folders.sql` adds the `folders` table (`id`, `owner_id` FK to `users` `ON DELETE CASCADE`, self-referential `parent_id` `ON DELETE CASCADE`, `name`, `created_at`) and links `files.folder_id` to `folders.id` with `ON DELETE CASCADE` (service-level `DELETE /api/folders/{id}` still rejects nonempty folders with `409`). All `/api/folders` routes require authentication and CSRF on mutations.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/folders` | `201` created folder DTO `{id,parentId,name,createdAt}` |
+| GET | `/api/folders?parentId=` | `200` `{current,breadcrumbs,folders}` for root or owned folder |
+| GET | `/api/folders/{id}` | `200` owner folder DTO, otherwise `404` |
+| PATCH | `/api/folders/{id}` | `200` renamed/moved folder DTO; rejects self/descendant cycles with `409` |
+| DELETE | `/api/folders/{id}` | `204` after deleting empty folder; rejects nonempty folders with `409` |
+
+## Named-user file permissions
+
+`V006__file_permissions.sql` adds `file_permissions` (`file_id` FK `ON DELETE CASCADE`, `grantee_id` FK `ON DELETE CASCADE`, `permission` `'READ'`, unique `(file_id, grantee_id)`). `FilePermissionService` exposes `hasReadGrant(fileId, userId)` and `hasReadAccess(fileId, userId)` for sharing integration. Owners manage grants; grantees receive read-only access and cannot rename, move, delete, or reshare.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/files/{fileId}/permissions` | Owner-only `{email}` -> `201` `{id,fileId,granteeId,granteeEmail,permission,createdAt}` |
+| GET | `/api/files/{fileId}/permissions` | Owner-only `200` list of active grants |
+| DELETE | `/api/files/{fileId}/permissions/{granteeId}` | Owner-only `204` revoke |
+| GET | `/api/shared-files?page=0&size=10` | `200` paginated `{content,page,size,totalElements,totalPages}` of files shared with caller |
+| GET | `/api/shared-files/{fileId}/download` | `200` streamed attachment download for owner or grantee, otherwise `404` |
 
 ## Verification and collaboration
 
 Run `./mvnw -B verify` from `backend/` (after the frontend build) to execute full-context MockMvc tests against the PostgreSQL configured in the environment. There is no H2 fallback. Frontend checks are `npm ci`, `npm test` and `npm run build`. CI runs **Backend verification** with a fresh PostgreSQL 17 service and **Frontend verification** on PRs targeting develop/main and pushes to those branches. Required checks must be configured after the first successful workflow run, before merging. Integration tests count separately from service unit tests. Registration service tests cover password hashing/USER-only assignment, duplicate-email refusal, and a concurrent unique-constraint failure. PostgreSQL integration checks cover registration, validation and role injection, case-insensitive duplicates, real CSRF tokens, login persistence/session rotation, logout, admin authorization and suspension of existing sessions. CI starts on a clean database; local R2 verification also upgrades the previously initialized R1 database through Flyway. Applied migration checksums remain validated on subsequent startup.
 
 Work uses scoped feature branches and PRs to `develop`, independent approval, resolved conversations, and merge commits. No direct protected-branch writes, automatic merging or deployment is part of this foundation. Containerization and gated main-only Render deployment are later work; no deployment is claimed.
+
+## Public short-link redirects
+
+`GET /u/{alias}` returns 302 and a validated HTTP(S) Location for active, unexpired links without authentication. Missing aliases return 404; inactive, expired or unsafe stored destinations return 410 with the standard API error. Responses use no-store to recheck expiry/revocation on every request and no-referrer to avoid leaking the alias to the destination. Targets are never fetched by the server. The owner UI displays a public link and active/expired/inactive state.
+
+RedirectService publishes ShortUrlClickEvent containing eventId, occurredAt, ownerId and linkId inside its transaction only after validation. R6 analytics must consume AFTER_COMMIT in a separate transaction and deduplicate event IDs. This slice does not persist counts or claim analytics delivery/retry. Rejected links emit no click event. Spring events decouple the shortener from analytics persistence (Observer integration).
+
+## Account workspace
+
+The workspace now restores the server session, offers registration/sign-in/sign-out forms and guards private navigation until authenticated. Registration requires a separate sign-in. Profile reads `GET /api/users/me` (401 anonymously, 200 with `{id,email,roles}` for the current account). Passwords and hashes are never returned. CSRF is refreshed after sign-in/sign-out; protected API 401 responses return the workspace to sign-in. Dashboard metrics remain unavailable until the analytics module supplies real values. No browser token storage is used.
+
+## Administration
+
+ADMIN accounts can open Administration to view paginated users and real aggregate user/file/storage totals. `GET /api/admin/users?page=0&size=10`, `GET /api/admin/summary` and `PATCH /api/admin/users/{id}/status` (`{status:"ACTIVE"|"SUSPENDED"}`) require ADMIN; status changes also require CSRF. No passwords, hashes or object keys appear in responses. Self-suspension returns 409, missing users 404, invalid pagination 400. The existing per-request status filter rejects suspended accounts and invalidates their sessions on their next request. Reactivation permits a new login. Admin status does not grant private-file read access. The UI asks for confirmation before changing status. No public admin provisioning or role editing was added.
+
+## Gated CI and Render configuration
+
+PRs to develop/main and pushes to those branches run Frontend verification, PostgreSQL-backed Backend verification and Docker verification. Docker CI builds the multi-stage image, waits for compose health, checks `/api/health`, restarts the app and checks health again; its volumes are disposable. Require all three verification checks in branch protection. Only a verified push to main triggers Render deployment, serialized without canceling an active deployment. No PR receives deploy secrets and no pull_request_target workflow is used.
+
+Configure a Git-backed Render Docker web service using repository root Dockerfile and branch main. Disable Render native auto-deploy to prevent duplicate triggers. Set health path `/api/health`, runtime `SERVER_PORT=8080`, `COOKIE_SECURE=true`, PostgreSQL DB_URL/DB_USERNAME/DB_PASSWORD, and private durable S3 storage settings from `.env.example` (STORAGE_MODE=s3). Never use the ephemeral Render filesystem for production files. Set a stable private SHARE_CODE_HMAC_KEY if codes are enabled. Configure any costs and resources manually.
+
+GitHub Actions secrets: RENDER_DEPLOY_HOOK_URL and RENDER_API_KEY. Repository variables: RENDER_SERVICE_ID and RENDER_PUBLIC_URL (HTTPS origin). The deployment script validates main-push context, invokes the hook with the verified commit SHA, waits for that commit's deploy to become live through the Render API, then checks public health. Hook acceptance alone is not deployment success. Missing configuration fails explicitly. No deployment has been performed or claimed by this configuration PR; production credentials, service setup and actual release/smoke evidence remain required.
+
+Render references: https://render.com/docs/deploy-hooks and https://api-docs.render.com/reference/list-deploys.

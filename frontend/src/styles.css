@@ -205,3 +205,7 @@ dialog::backdrop {
     display: none;
   }
 }
+
+.account-panel { max-width: 32rem; margin: 4rem auto; padding: 2rem; }
+.account-panel form { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.account-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1rem; padding: 1rem; overflow-wrap: anywhere; }

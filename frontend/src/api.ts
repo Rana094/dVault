@@ -31,6 +31,10 @@ export async function refreshCsrf(): Promise<void> {
     );
   csrf = (await response.json()) as CsrfToken;
 }
+export async function getCsrfHeader(): Promise<CsrfToken> {
+  if (!csrf) await refreshCsrf();
+  return csrf!;
+}
 export async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -50,6 +54,8 @@ export async function request<T>(
     credentials: "same-origin",
   });
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/api/auth/"))
+      window.dispatchEvent(new Event("dvault:session-ended"));
     const details = (await response.json().catch(() => undefined)) as
       | ApiErrorBody
       | undefined;
