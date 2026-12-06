@@ -20,7 +20,15 @@ type Summary = {
   usedBytes: number;
 };
 
-export function Admin({ actorId }: { actorId: number }) {
+export function Admin({
+  actorId,
+  searchFilter = "",
+  externalSearch = false,
+}: {
+  actorId: number;
+  searchFilter?: string;
+  externalSearch?: boolean;
+}) {
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Page>();
   const [summary, setSummary] = useState<Summary>();
@@ -79,13 +87,15 @@ export function Admin({ actorId }: { actorId: number }) {
 
   const visibleUsers = useMemo(() => {
     const users = data?.content ?? [];
-    const term = search.trim().toLowerCase();
+    const term = (externalSearch ? searchFilter : searchFilter || search)
+      .trim()
+      .toLowerCase();
     return users.filter((u) => {
       if (statusFilter !== "ALL" && u.status !== statusFilter) return false;
       if (!term) return true;
       return u.email.toLowerCase().includes(term);
     });
-  }, [data?.content, search, statusFilter]);
+  }, [data?.content, search, searchFilter, externalSearch, statusFilter]);
 
   return (
     <section aria-labelledby="admin-title">
@@ -131,17 +141,19 @@ export function Admin({ actorId }: { actorId: number }) {
 
       <div className="toolbar">
         <div className="toolbar-group">
-          <div className="search-input-wrap">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              className="search-input"
-              aria-label="Filter users by email"
-              placeholder="Filter users by email…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          {!externalSearch && (
+            <div className="search-input-wrap">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                className="search-input"
+                aria-label="Filter users by email"
+                placeholder="Filter users by email…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          )}
         </div>
         <div className="toolbar-group">
           <select

@@ -76,10 +76,14 @@ it("renders the responsive shell and real health response", async () => {
   ).toBeInTheDocument();
   expect(await screen.findByText("Server connected")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Search recent files…")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "My files" }));
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
     "My files",
   );
+  expect(screen.getByPlaceholderText("Search files and folders…")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
 });
 
 it("shows a retryable error and recovers", async () => {

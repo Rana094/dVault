@@ -63,9 +63,11 @@ function computeLimit(
 
 export function Shares({
   initialFileId,
+  searchFilter = "",
   onShortenShare,
 }: {
   initialFileId?: number;
+  searchFilter?: string;
   onShortenShare?: (draft: ShortLinkDraft) => void;
 } = {}) {
   const [files, setFiles] = useState<ShareFile[]>([]);
@@ -611,6 +613,7 @@ export function Shares({
 
         <ShareManager
           revision={created?.share.id}
+          searchFilter={searchFilter}
           onShortenShare={onShortenShare}
         />
       </div>

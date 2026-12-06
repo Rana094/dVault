@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Download,
   FolderOpen,
   Link2,
+  Search,
   Share2,
   Upload,
 } from "lucide-react";
@@ -32,10 +33,12 @@ export function Overview({
   health,
   onRetryHealth,
   onNavigate,
+  searchFilter = "",
 }: {
   health: "loading" | "UP" | "error";
   onRetryHealth: () => void;
   onNavigate: (section: WorkspaceSection) => void;
+  searchFilter?: string;
 }) {
   const [summary, setSummary] = useState<AnalyticsSummary>();
   const [recentFiles, setRecentFiles] = useState<FilePage>();
@@ -68,6 +71,15 @@ export function Overview({
   }, [load]);
 
   const files = recentFiles?.content ?? [];
+  const filteredFiles = useMemo(() => {
+    const term = searchFilter.trim().toLowerCase();
+    if (!term) return files;
+    return files.filter(
+      (f) =>
+        f.originalName.toLowerCase().includes(term) ||
+        f.contentType.toLowerCase().includes(term),
+    );
+  }, [files, searchFilter]);
 
   return (
     <section aria-labelledby="overview-title">
@@ -183,6 +195,12 @@ export function Overview({
                 </button>
               }
             />
+          ) : filteredFiles.length === 0 ? (
+            <EmptyState
+              icon={<Search size={18} />}
+              title="No matching recent files"
+              description="Try clearing the search bar or open My files to browse all folders."
+            />
           ) : (
             <div className="data-table-wrap">
               <table className="data-table" aria-label="Recent files">
@@ -195,7 +213,7 @@ export function Overview({
                   </tr>
                 </thead>
                 <tbody>
-                  {files.map((file) => (
+                  {filteredFiles.map((file) => (
                     <tr key={file.id}>
                       <td>
                         <div className="row-name-cell">

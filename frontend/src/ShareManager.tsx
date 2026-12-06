@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ExternalLink,
   Link2,
   QrCode,
+  Search,
   Share2,
   SlidersHorizontal,
 } from "lucide-react";
@@ -68,9 +69,11 @@ function policyLabel(policy: string): string {
 
 export function ShareManager({
   revision,
+  searchFilter = "",
   onShortenShare,
 }: {
   revision?: number;
+  searchFilter?: string;
   onShortenShare?: (draft: ShortLinkDraft) => void;
 }) {
   const [page, setPage] = useState(0);
@@ -185,6 +188,24 @@ export function ShareManager({
     ? `${window.location.origin}/u/${linkedAlias}`
     : "";
 
+  const visibleShares = useMemo(() => {
+    const items = result?.content ?? [];
+    const term = searchFilter.trim().toLowerCase();
+    if (!term) return items;
+    return items.filter((share) => {
+      const state = shareState(share).toLowerCase();
+      const name = (share.fileName ?? `file #${share.fileId}`).toLowerCase();
+      const alias = (share.shortAlias ?? "").toLowerCase();
+      return (
+        `share #${share.id}`.includes(term) ||
+        name.includes(term) ||
+        alias.includes(term) ||
+        policyLabel(share.policy).toLowerCase().includes(term) ||
+        state.includes(term)
+      );
+    });
+  }, [result?.content, searchFilter]);
+
   return (
     <section className="surface" aria-labelledby="your-shares-title">
       <div style={{ marginBottom: 14 }}>
@@ -210,6 +231,12 @@ export function ShareManager({
           title="No shares yet"
           description="Create a share on the left to generate a controlled recipient link or code."
         />
+      ) : !visibleShares.length ? (
+        <EmptyState
+          icon={<Search size={18} />}
+          title="No matching shares"
+          description="Try clearing the search bar to view all shares on this page."
+        />
       ) : (
         <div className="data-table-wrap">
           <table className="data-table" aria-label="Your shares">
@@ -223,7 +250,7 @@ export function ShareManager({
               </tr>
             </thead>
             <tbody>
-              {result.content.map((share) => {
+              {visibleShares.map((share) => {
                 const state = shareState(share);
                 return (
                   <tr key={share.id}>

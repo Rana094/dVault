@@ -58,6 +58,15 @@ const navItems: { id: WorkspaceSection; label: string; icon: typeof LayoutGrid }
   { id: "Settings", label: "Settings", icon: Settings },
 ];
 
+const searchPlaceholders: Partial<Record<WorkspaceSection, string>> = {
+  Overview: "Search recent files…",
+  "My files": "Search files and folders…",
+  "Shared with me": "Search shared files…",
+  Transfers: "Search shares…",
+  "Short links": "Search short links…",
+  Admin: "Search users…",
+};
+
 export function App() {
   const [section, setSection] = useState<WorkspaceSection>("Overview");
   const [collapsed, setCollapsed] = useState(false);
@@ -108,6 +117,7 @@ export function App() {
           section={section}
           setSection={(next) => {
             setSection(next);
+            setSearchQuery("");
             setMobileOpen(false);
             setCreateMenuOpen(false);
             setProfileMenuOpen(false);
@@ -347,17 +357,19 @@ function WorkspaceInner({
           </div>
 
           <div className="topbar-right">
-            <div className="search-input-wrap">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="search"
-                className="search-input"
-                aria-label="Filter current view"
-                placeholder="Search current view…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
+            {searchPlaceholders[section] && (
+              <div className="search-input-wrap">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  className="search-input"
+                  aria-label={searchPlaceholders[section]}
+                  placeholder={searchPlaceholders[section]}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="menu-wrap">
               <button
@@ -425,6 +437,7 @@ function WorkspaceInner({
               health={health}
               onRetryHealth={onRetryHealth}
               onNavigate={setSection}
+              searchFilter={searchQuery}
             />
           )}
           {section === "My files" && (
@@ -432,6 +445,7 @@ function WorkspaceInner({
               key="mine"
               initialView="mine"
               searchFilter={searchQuery}
+              externalSearch
               onShareFile={onShareFile}
               onStorageChanged={onRefreshQuota}
             />
@@ -441,17 +455,20 @@ function WorkspaceInner({
               key="shared"
               initialView="shared"
               searchFilter={searchQuery}
+              externalSearch
             />
           )}
           {section === "Transfers" && (
             <Shares
               initialFileId={shareTargetFileId}
+              searchFilter={searchQuery}
               onShortenShare={onShortenShare}
             />
           )}
           {section === "Short links" && (
             <ShortLinks
               searchFilter={searchQuery}
+              externalSearch
               initialDraft={shortLinkDraft}
               onDraftConsumed={onClearShortLinkDraft}
             />
@@ -459,7 +476,11 @@ function WorkspaceInner({
           {section === "Analytics" && <Analytics />}
           {section === "Settings" && <Profile onSignOut={signOut} />}
           {section === "Admin" && isAdmin && (
-            <Admin actorId={user.id ?? 0} />
+            <Admin
+              actorId={user.id ?? 0}
+              searchFilter={searchQuery}
+              externalSearch
+            />
           )}
         </main>
       </div>

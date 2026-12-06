@@ -62,11 +62,13 @@ type SortKey = "name" | "date" | "size";
 export function VaultFiles({
   initialView = "mine",
   searchFilter = "",
+  externalSearch = false,
   onShareFile,
   onStorageChanged,
 }: {
   initialView?: "mine" | "shared";
   searchFilter?: string;
+  externalSearch?: boolean;
   onShareFile?: (fileId: number) => void;
   onStorageChanged?: () => void;
 } = {}) {
@@ -328,7 +330,11 @@ export function VaultFiles({
     }
   }
 
-  const effectiveSearch = (searchFilter || localSearch).trim().toLowerCase();
+  const effectiveSearch = (
+    externalSearch ? searchFilter : searchFilter || localSearch
+  )
+    .trim()
+    .toLowerCase();
 
   const visibleFolders = useMemo(() => {
     const list = [...(folderListing?.folders ?? [])];
@@ -536,7 +542,7 @@ export function VaultFiles({
         <>
           <div className="toolbar">
             <div className="toolbar-group">
-              {!searchFilter && (
+              {!externalSearch && (
                 <div className="search-input-wrap">
                   <Search size={14} aria-hidden="true" />
                   <input
@@ -719,7 +725,7 @@ export function VaultFiles({
 
           <div className="toolbar">
             <div className="toolbar-group">
-              {!searchFilter && (
+              {!externalSearch && (
                 <div className="search-input-wrap">
                   <Search size={14} aria-hidden="true" />
                   <input

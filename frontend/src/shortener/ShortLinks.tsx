@@ -48,10 +48,12 @@ function getLinkStatus(url: ShortUrl): LinkStatus {
 
 export function ShortLinks({
   searchFilter = "",
+  externalSearch = false,
   initialDraft,
   onDraftConsumed,
 }: {
   searchFilter?: string;
+  externalSearch?: boolean;
   initialDraft?: ShortLinkDraft;
   onDraftConsumed?: () => void;
 } = {}) {
@@ -191,7 +193,9 @@ export function ShortLinks({
     }
   }
 
-  const effectiveSearch = (searchFilter || localSearch).trim().toLowerCase();
+  const effectiveSearch = (externalSearch ? searchFilter : searchFilter || localSearch)
+    .trim()
+    .toLowerCase();
 
   const visibleUrls = useMemo(() => {
     const items = result?.content ?? [];
@@ -403,7 +407,7 @@ export function ShortLinks({
 
       <div className="toolbar">
         <div className="toolbar-group">
-          {!searchFilter && (
+          {!externalSearch && (
             <div className="search-input-wrap">
               <Search size={14} aria-hidden="true" />
               <input
