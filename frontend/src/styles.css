@@ -1021,6 +1021,81 @@ dialog::backdrop {
   min-width: 0;
 }
 
+.tree-row-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tree-indent {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  flex-shrink: 0;
+}
+
+.tree-guide {
+  display: inline-block;
+  width: 22px;
+  height: 100%;
+  min-height: 28px;
+  position: relative;
+}
+
+.tree-guide::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: -11px;
+  bottom: -11px;
+  width: 1px;
+  background: var(--border);
+}
+
+.tree-guide.last::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 10px;
+  height: 1px;
+  background: var(--border);
+}
+
+.tree-toggle {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.tree-toggle:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.tree-spacer {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.tree-nested-row {
+  background: rgba(250, 249, 246, 0.55);
+}
+
+.tree-meta-row td {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
 .row-icon {
   width: 28px;
   height: 28px;

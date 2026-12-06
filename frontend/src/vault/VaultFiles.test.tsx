@@ -249,3 +249,95 @@ it("grants/revokes permissions and renders shared-with-me files", async () => {
     "/api/shared-files/99/download",
   );
 });
+
+it("expands and collapses nested folder hierarchy with location paths", async () => {
+  const rootFolders = {
+    current: null,
+    breadcrumbs: [],
+    folders: [
+      {
+        id: 1,
+        parentId: null,
+        name: "rana",
+        createdAt: "2026-12-06T10:00:00Z",
+      },
+    ],
+  };
+  const rootFiles = {
+    content: [
+      {
+        id: 10,
+        folderId: null,
+        originalName: "root-file.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        createdAt: "2026-12-06T10:00:00Z",
+      },
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    usedBytes: 3072,
+    quotaBytes: 10240,
+  };
+  const childFolders = {
+    current: rootFolders.folders[0],
+    breadcrumbs: [{ id: 1, name: "rana" }],
+    folders: [
+      {
+        id: 2,
+        parentId: 1,
+        name: "sub",
+        createdAt: "2026-12-06T10:05:00Z",
+      },
+    ],
+  };
+  const childFiles = {
+    content: [
+      {
+        id: 20,
+        folderId: 1,
+        originalName: "inside-rana.txt",
+        contentType: "text/plain",
+        sizeBytes: 2048,
+        createdAt: "2026-12-06T10:06:00Z",
+      },
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    usedBytes: 3072,
+    quotaBytes: 10240,
+  };
+
+  fetchMock.mockImplementation((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/api/folders?parentId=1")
+      return Promise.resolve(new Response(JSON.stringify(childFolders)));
+    if (url.startsWith("/api/files?page=0&size=10&folderId=1"))
+      return Promise.resolve(new Response(JSON.stringify(childFiles)));
+    if (url === "/api/folders")
+      return Promise.resolve(new Response(JSON.stringify(rootFolders)));
+    return Promise.resolve(new Response(JSON.stringify(rootFiles)));
+  });
+
+  render(<VaultFiles />);
+  expect(await screen.findByText("root-file.pdf")).toBeInTheDocument();
+  expect(screen.queryByText("inside-rana.txt")).not.toBeInTheDocument();
+
+  const expandBtn = screen.getByRole("button", { name: "Expand folder rana" });
+  expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(expandBtn);
+
+  expect(await screen.findByText("inside-rana.txt")).toBeInTheDocument();
+  expect(screen.getByText("sub")).toBeInTheDocument();
+  expect(screen.getByText(/Root \/ rana · text\/plain/)).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Collapse folder rana" }),
+  ).toHaveAttribute("aria-expanded", "true");
+
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+  expect(screen.queryByText("inside-rana.txt")).not.toBeInTheDocument();
+});
