@@ -49,8 +49,8 @@ public class SecurityConfiguration {
             .csrf(csrf -> csrf.csrfTokenRepository(tokens))
             .requestCache(cache -> cache.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/api/health", "/api/auth/csrf").permitAll()
-                .requestMatchers(HttpMethod.HEAD, "/", "/index.html", "/assets/**", "/api/health").permitAll()
+                .requestMatchers(HttpMethod.GET, "/", "/s", "/index.html", "/assets/**", "/api/health", "/api/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/", "/s", "/index.html", "/assets/**", "/api/health").permitAll()
                 .requestMatchers(HttpMethod.GET, "/u/*").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/public/shares/redeem", "/api/public/shares/download").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
