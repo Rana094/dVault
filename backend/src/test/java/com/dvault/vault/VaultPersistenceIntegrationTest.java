@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class VaultPersistenceIntegrationTest {
     @TempDir static Path storageDir;
 
@@ -42,6 +44,7 @@ class VaultPersistenceIntegrationTest {
         registry.add("dvault.storage.local.root-dir", () -> storageDir.toAbsolutePath().toString());
         registry.add("dvault.storage.max-file-size-bytes", () -> "2048");
         registry.add("dvault.storage.user-quota-bytes", () -> "4096");
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
     }
 
     @Autowired MockMvc mvc;

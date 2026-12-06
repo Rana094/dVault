@@ -22,12 +22,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class VaultRegressionSmokeTest {
     @TempDir static Path storageDir;
 
@@ -35,6 +37,7 @@ class VaultRegressionSmokeTest {
     static void storageProps(DynamicPropertyRegistry registry) {
         registry.add("dvault.storage.mode", () -> "local");
         registry.add("dvault.storage.local.root-dir", () -> storageDir.toAbsolutePath().toString());
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
     }
 
     @Autowired MockMvc mvc;
