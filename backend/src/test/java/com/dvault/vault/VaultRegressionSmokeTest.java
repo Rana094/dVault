@@ -109,7 +109,10 @@ class VaultRegressionSmokeTest {
                 .andReturn();
         long fileId = mapper.readTree(uploadRes.getResponse().getContentAsString()).get("id").asLong();
 
-        byte[] downloaded = mvc.perform(get("/api/files/" + fileId + "/download").session(owner.session()))
+        var pendingDownload = mvc.perform(get("/api/files/" + fileId + "/download").session(owner.session()))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        byte[] downloaded = mvc.perform(asyncDispatch(pendingDownload))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("attachment")))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
@@ -120,7 +123,10 @@ class VaultRegressionSmokeTest {
                         .contentType("application/json").content("{\"email\":\"smoke-grantee@example.com\"}"))
                 .andExpect(status().isCreated());
 
-        byte[] sharedBytes = mvc.perform(get("/api/shared-files/" + fileId + "/download").session(grantee.session()))
+        var pendingShared = mvc.perform(get("/api/shared-files/" + fileId + "/download").session(grantee.session()))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        byte[] sharedBytes = mvc.perform(asyncDispatch(pendingShared))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         assertArrayEquals(payload, sharedBytes);

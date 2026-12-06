@@ -423,3 +423,71 @@ Combined repository verification after A7 (including merged I6 persistence tests
 1. **Short URL lifecycle & analytics:** Sign in, create a custom alias under **Short links**, open `/u/{alias}` anonymously (`302` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`), confirm **Overview** (`GET /api/analytics`) increments `clicks`, deactivate or expire the link (`410 URL_UNAVAILABLE`, no extra click), and delete it (`404`, historical clicks preserved).
 2. **Guest (`PUBLIC`) & `PASSWORD` share flows:** Upload a file in **My vault**, create a `PUBLIC` share (`maxDownloads=1`) and a `PASSWORD` share with code enabled, copy the one-time `/s#<token>` link and 20-character code, then hide credentials. Open `/s` without signing in: preview (`POST /api/public/shares/redeem`) leaves `downloadCount` and analytics at `0`; download (`POST /api/public/shares/download`) streams the exact file bytes and increments owner `downloads`; a second download hits `410 SHARE_UNAVAILABLE`. Test wrong password (`403 SHARE_DENIED`) vs valid password with the code (`200` preview and download).
 3. **Restricted (`RESTRICTED`) & revocation/expiry lifecycle:** Create a `RESTRICTED` share; confirm anonymous and ungranted users receive `403`. Grant read access to a second user in **My vault**, sign in as that user on `/s`, preview and download (`200`, owner `downloads` increments). Revoke the read grant (`403`), then revoke the share via `POST /api/shares/{id}/revoke` (`410 SHARE_UNAVAILABLE`). For an expired share (`410 SHARE_EXPIRED`), clear or extend expiry in **Shares** to verify reactivation works while revoked shares remain permanently locked.
+
+## System architecture and design patterns overview
+
+```mermaid
+flowchart LR
+    SPA["React + TypeScript SPA (same-origin)"] --> SEC["Spring Security + CSRF + AccountStatusFilter"]
+    SEC --> AUTH["auth / user / admin"]
+    SEC --> VAULT["vault (files, folders, permissions)"]
+    SEC --> SHARE["sharing (policies, factory, redemption)"]
+    SEC --> URL["shortener (CRUD, /u/{alias} redirect)"]
+    SEC --> ANA["analytics (owner dashboard API)"]
+
+    VAULT --> ADAPTER["StorageProvider (Adapter)"]
+    ADAPTER --> LOCAL["LocalStorageProvider (Docker volume)"]
+    ADAPTER --> S3["S3StorageProvider (private S3 bucket)"]
+
+    SHARE --> EVENTS["Spring ApplicationEvents"]
+    URL --> EVENTS
+    EVENTS --> OBS["AnalyticsObserver + analytics_outbox (Observer)"]
+    OBS --> DB[("PostgreSQL 17 + Flyway V001-V007")]
+
+    AUTH --> DB
+    VAULT --> DB
+    SHARE --> DB
+    URL --> DB
+    ANA --> DB
+```
+
+| Pattern | Owner | Key participants | Purpose & SOLID benefit | Verified tests |
+| --- | --- | --- | --- | --- |
+| **Adapter** | Issac (`IsaacAneek`) | `StorageProvider`, `LocalStorageProvider`, `S3StorageProvider` | Decouples `VaultFileService` from local filesystem vs AWS S3 SDK details while enforcing streaming and size limits. | `LocalStorageProviderTest`, `S3StorageProviderTest`, `VaultPersistenceIntegrationTest` |
+| **Factory** | Alok (`2207098-ABTurjo`) | `ShareLinkFactory`, `ShareLinkFactory.Generated`, `ShareLink` | Centralizes `SecureRandom` token/code creation, SHA-256/HMAC-SHA256 digests, and BCrypt password validation with one-time reveal. | `ShareFactoryTest`, `ShareIntegrationTest` |
+| **Strategy** | Alok (`2207098-ABTurjo`) | `ShareAccessService`, `ShareAccessPolicy`, `PublicAccess`, `PasswordAccess`, `RestrictedAccess` | Enforces invariant expiry/revocation/limit gates before delegating to policy-specific authorization checks. | `SharePolicyTest`, `ShareRedemptionIntegrationTest`, `SharingAndRedirectLifecycleIntegrationTest` |
+| **Observer** | Rana (`Rana094`) + Alok publishers | `ShortUrlClickEvent`, `ShareDownloadEvent`, `AnalyticsObserver`, `AnalyticsDelivery`, `AnalyticsRecovery` | Decouples shortener/sharing from analytics via transactional `analytics_outbox` capture, `AFTER_COMMIT` idempotent delivery, and scheduled recovery. | `AnalyticsServiceTest`, `AnalyticsIntegrationTest` |
+
+## Release verification, smoke checks and final evidence (R7)
+
+### Automated release smoke verifier
+
+Run the reusable smoke script against any local, Docker Compose, or deployed Render origin (no credentials are stored in the repository):
+
+```powershell
+# Safe read-only smoke against production or staging (health, SPA, CSRF, 401 guards, 404 redirect)
+python .github/scripts/release_smoke.py --base-url https://your-service.onrender.com
+
+# Full write-flow smoke against a disposable/staging environment only (adds register, login, short-link redirect, cleanup, logout)
+python .github/scripts/release_smoke.py --base-url http://127.0.0.1:8080 --check-write-flow
+```
+
+Offline unit tests for both deployment and smoke scripts run automatically in CI via `python3 -m unittest discover -s .github/scripts -p "test_*.py"`.
+
+### Verified full-suite test totals (R7)
+
+| Suite | Executed tests | Status |
+| --- | ---: | --- |
+| Backend service & domain unit tests (Rana 10, Issac 12, Alok 14) | 36 | Passed (0 failures/errors/skips) |
+| Backend PostgreSQL 17 controller/integration tests (Rana 31, Issac 9, Alok 32) | 72 | Passed (0 failures/errors/skips) |
+| **Combined backend Maven verify (`./mvnw -B verify`)** | **108** | **Passed** |
+| Frontend Vitest suite (`npm test` across 12 test files) | 45 | Passed + TypeScript/Vite build green |
+| CI/release Python script unit tests (`unittest`) | 9 | Passed (`test_deploy_render.py` 5, `test_release_smoke.py` 4) |
+| Packaged JAR live `release_smoke.py --check-write-flow` | 7 checks | Passed (`health:200:UP`, SPA `/` & `/s`, CSRF, 401 guards, 404 redirect, register/login/short-link/redirect/logout) |
+
+### Production release & demo readiness checklist
+
+1. **Branch protection & CI gates:** Verify all PRs merge into `develop` via independent approval and green **Frontend verification**, **Backend verification**, and **Docker verification** checks, then promote `develop` -> `main` via a separate reviewed release PR.
+2. **Render production configuration (required before claiming live production health):** Configure GitHub Actions secrets `RENDER_DEPLOY_HOOK_URL` and `RENDER_API_KEY`, repository variables `RENDER_SERVICE_ID` and `RENDER_PUBLIC_URL` (HTTPS), Render runtime `COOKIE_SECURE=true`, PostgreSQL credentials (rotated if ever exposed), private durable S3 bucket settings (`STORAGE_MODE=s3`, `STORAGE_S3_*`), and a 32+ byte `SHARE_CODE_HMAC_KEY`. Disable Render native auto-deploy so only green `main` pushes trigger deployment.
+3. **Post-deploy production verification:** Wait for the main-push `Render deployment` job to verify commit parity and `/api/health`, then run `python3 .github/scripts/release_smoke.py --base-url "$RENDER_PUBLIC_URL"` and record the live URL and smoke result.
+4. **15-minute presentation flow:** Rana (5 min: architecture, session/CSRF/RBAC security, admin suspension, analytics Observer, CI/CD & release verification), Issac (5 min: `StorageProvider` Adapter, ERD & migrations, Docker restart durability, vault/folder/permissions tests), Alok (5 min: URL shortener & redirects, `ShareLinkFactory` & `ShareAccessPolicy` Strategy, A3 red/green CI, sharing lifecycle tests, and optional Prometheus/Grafana monitoring).
