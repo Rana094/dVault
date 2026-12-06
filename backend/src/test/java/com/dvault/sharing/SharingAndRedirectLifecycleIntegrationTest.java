@@ -20,6 +20,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -44,9 +45,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
     "dvault.sharing.code-hmac-key=test-only-hmac-key-at-least-32-bytes",
     "dvault.sharing.attempts-per-minute=1000",
-    "dvault.analytics.recovery-enabled=false"
+    "dvault.analytics.recovery-enabled=false",
+    "spring.datasource.hikari.maximum-pool-size=4"
 })
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SharingAndRedirectLifecycleIntegrationTest {
     @TempDir
     static Path storageDir;

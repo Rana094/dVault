@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.test.context.event.*;
 import org.springframework.test.web.servlet.*;
@@ -24,8 +25,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties={"dvault.sharing.code-hmac-key=test-only-hmac-key-at-least-32-bytes","dvault.sharing.attempts-per-minute=1000"})
-@AutoConfigureMockMvc @RecordApplicationEvents
+@SpringBootTest(properties={"dvault.sharing.code-hmac-key=test-only-hmac-key-at-least-32-bytes","dvault.sharing.attempts-per-minute=1000","spring.datasource.hikari.maximum-pool-size=8"})
+@AutoConfigureMockMvc @RecordApplicationEvents @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class ShareRedemptionIntegrationTest {
     @TempDir static Path storageDir;
     @DynamicPropertySource static void storage(DynamicPropertyRegistry props){props.add("dvault.storage.local.root-dir",()->storageDir.toString());}

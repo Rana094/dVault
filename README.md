@@ -408,7 +408,7 @@ flowchart TD
 | Sharing & shortener PostgreSQL integration tests | `ShortUrlIntegrationTest` (15), `ShareIntegrationTest` (6), `ShareRedemptionIntegrationTest` (8), `SharingAndRedirectLifecycleIntegrationTest` (3) | 32 |
 | Sharing & shortener frontend tests | `ShortLinks.test.tsx` (7), `Shares.test.tsx` (3), `ShareManager.test.tsx` (2), `RecipientShare.test.tsx` (8) | 20 |
 
-Combined repository verification after A7: **101 backend tests** (36 unit, 65 PostgreSQL integration) and **42 frontend tests** across 11 Vitest files, with zero failures, errors or skips.
+Combined repository verification after A7 (including merged I6 persistence tests): **103 backend tests** (36 unit, 67 PostgreSQL integration) and **42 frontend tests** across 11 Vitest files, with zero failures, errors or skips.
 
 ### Sharing and shortener demo checklist
 
