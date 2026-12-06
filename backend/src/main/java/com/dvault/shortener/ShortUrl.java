@@ -20,22 +20,37 @@ public class ShortUrl {
     private Instant expiresAt;
     @Column(nullable = false)
     private boolean active;
+    @Column(name = "share_id")
+    private Long shareId;
 
     protected ShortUrl() {}
+
     public ShortUrl(UserAccount owner, String alias, String targetUrl, Instant expiresAt, boolean active) {
+        this(owner, alias, targetUrl, expiresAt, active, null);
+    }
+
+    public ShortUrl(UserAccount owner, String alias, String targetUrl, Instant expiresAt, boolean active, Long shareId) {
         this.owner = owner;
+        this.shareId = shareId;
         update(alias, targetUrl, expiresAt, active);
     }
+
     void update(String alias, String targetUrl, Instant expiresAt, boolean active) {
         this.alias = alias;
         this.targetUrl = targetUrl;
         this.expiresAt = expiresAt;
         this.active = active;
     }
+
+    void linkShare(Long shareId) {
+        this.shareId = shareId;
+    }
+
     public Long getOwnerAccountId() { return owner.getId(); }
     public Long getId() { return id; }
     public String getAlias() { return alias; }
     public String getTargetUrl() { return targetUrl; }
     public Instant getExpiresAt() { return expiresAt; }
     public boolean isActive() { return active; }
+    public Long getShareId() { return shareId; }
 }

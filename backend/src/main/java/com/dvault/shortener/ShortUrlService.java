@@ -1,7 +1,9 @@
 package com.dvault.shortener;
 
+import com.dvault.sharing.ShareLinkRepository;
 import com.dvault.user.UserAccountRepository;
 import java.net.URI;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
@@ -13,18 +15,30 @@ public class ShortUrlService {
     private final ShortUrlRepository urls;
     private final UserAccountRepository users;
     private final AliasGenerator generator;
+    private final ShareLinkRepository shares;
 
     public ShortUrlService(ShortUrlRepository urls, UserAccountRepository users, AliasGenerator generator) {
+        this(urls, users, generator, null);
+    }
+
+    @Autowired
+    public ShortUrlService(
+            ShortUrlRepository urls,
+            UserAccountRepository users,
+            AliasGenerator generator,
+            ShareLinkRepository shares) {
         this.urls = urls;
         this.users = users;
         this.generator = generator;
+        this.shares = shares;
     }
 
     @Transactional
     public ShortUrlView create(Long ownerId, ShortUrlInput input) {
         String target = validateTarget(input.targetUrl());
         String alias = resolveAlias(input.alias());
-        return save(new ShortUrl(users.getReferenceById(ownerId), alias, target, input.expiresAt(), input.active()));
+        Long shareId = validateOwnedShare(ownerId, input.shareId());
+        return save(new ShortUrl(users.getReferenceById(ownerId), alias, target, input.expiresAt(), input.active(), shareId));
     }
 
     @Transactional(readOnly = true)
@@ -44,12 +58,23 @@ public class ShortUrlService {
         String target = validateTarget(input.targetUrl());
         String alias = input.alias() == null || input.alias().isBlank() ? url.getAlias() : validateAlias(input.alias());
         if (!alias.equals(url.getAlias()) && urls.existsByAlias(alias)) throw collision();
+        if (input.shareId() != null) {
+            url.linkShare(validateOwnedShare(ownerId, input.shareId()));
+        }
         url.update(alias, target, input.expiresAt(), input.active());
         return save(url);
     }
 
     @Transactional
     public void delete(Long ownerId, Long id) { urls.delete(owned(ownerId, id)); }
+
+    private Long validateOwnedShare(Long ownerId, Long shareId) {
+        if (shareId == null) return null;
+        if (shares == null || shares.findByIdAndOwnerId(shareId, ownerId).isEmpty()) {
+            throw new ShortUrlException(HttpStatus.NOT_FOUND, "SHARE_NOT_FOUND", "Share not found");
+        }
+        return shareId;
+    }
 
     private ShortUrl owned(Long ownerId, Long id) {
         return urls.findByIdAndOwnerId(id, ownerId).orElseThrow(() ->

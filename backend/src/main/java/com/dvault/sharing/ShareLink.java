@@ -12,6 +12,8 @@ public class ShareLink {
     @Column(name="owner_id",nullable=false) Long ownerId;
     @Column(name="token_hash",nullable=false,unique=true,length=64) String tokenHash;
     @Column(name="code_hash",unique=true,length=64) String codeHash;
+    @Column(name="encrypted_token") String encryptedToken;
+    @Column(name="encrypted_code") String encryptedCode;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) Policy policy;
     @Column(name="password_hash",length=100) String passwordHash;
     @Column(name="expires_at") Instant expiresAt;
