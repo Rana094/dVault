@@ -53,8 +53,17 @@ public class VaultFileController {
     @GetMapping("/{id}/download")
     public ResponseEntity<StreamingResponseBody> download(@AuthenticationPrincipal AccountPrincipal user,
                                                           @PathVariable Long id) {
-        var download = service.openDownload(user.getAccountId(), id);
+        return streamResponse(service.openDownload(user.getAccountId(), id));
+    }
+
+    static ResponseEntity<StreamingResponseBody> streamResponse(VaultFileService.DownloadStream download) {
         var meta = download.metadata();
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(meta.contentType());
+        } catch (org.springframework.http.InvalidMediaTypeException ex) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
         StreamingResponseBody body = output -> {
             try (InputStream in = download.stream()) {
                 in.transferTo(output);
@@ -63,7 +72,7 @@ public class VaultFileController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, FilenameSanitizer.attachmentHeader(meta.originalName()))
                 .header("X-Content-Type-Options", "nosniff")
-                .contentType(MediaType.parseMediaType(meta.contentType()))
+                .contentType(mediaType)
                 .contentLength(meta.sizeBytes())
                 .body(body);
     }
