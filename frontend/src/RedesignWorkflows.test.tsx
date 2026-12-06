@@ -141,16 +141,21 @@ it("Field toggles password visibility with accessible labels", () => {
   expect(input).toHaveAttribute("type", "password");
 });
 
-it("ActionMenu opens on click and closes on Escape key", () => {
+it("ActionMenu portals popover outside overflow-hidden containers and closes on Escape", () => {
   const onAction = vi.fn();
-  render(
-    <ActionMenu
-      label="Row actions"
-      items={[{ label: "Rename", onClick: onAction }]}
-    />,
+  const { container } = render(
+    <div style={{ overflow: "hidden" }}>
+      <ActionMenu
+        label="Row actions"
+        items={[{ label: "Rename", onClick: onAction }]}
+      />
+    </div>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Row actions" }));
-  expect(screen.getByRole("menu")).toBeInTheDocument();
+  const menu = screen.getByRole("menu");
+  expect(menu).toBeInTheDocument();
+  expect(container.contains(menu)).toBe(false);
+  expect(menu.style.position).toBe("fixed");
 
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();

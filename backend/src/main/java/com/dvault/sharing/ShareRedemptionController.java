@@ -26,7 +26,7 @@ public class ShareRedemptionController {
         // Transaction commits before opening storage; a failed read/stream consumes the reserved slot.
         var download=service.reserve(input,user==null?null:user.getAccountId());
         InputStream source=storage.get(download.objectKey());
-        StreamingResponseBody body=output -> { try(source) { source.transferTo(output); } };
+        StreamingResponseBody body=output -> { try(source) { source.transferTo(output); output.flush(); } };
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .header(HttpHeaders.CONTENT_DISPOSITION,FilenameSanitizer.attachmentHeader(download.filename()))
             .header("X-Content-Type-Options","nosniff").header("Referrer-Policy","no-referrer")

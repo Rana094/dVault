@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Archive,
   Check,
@@ -248,29 +249,124 @@ export function ActionMenu({
   items: MenuItem[];
 }) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+
+    function updatePosition() {
+      const btn = triggerRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const menuWidth = 192;
+      const estimatedHeight = items.length * 36 + 12;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUpward =
+        spaceBelow < estimatedHeight && rect.top > spaceBelow;
+      const rightOffset = Math.max(8, window.innerWidth - rect.right);
+
+      if (openUpward) {
+        setMenuStyle({
+          position: "fixed",
+          right: rightOffset,
+          bottom: Math.max(8, window.innerHeight - rect.top + 4),
+          top: "auto",
+          left: "auto",
+          minWidth: menuWidth,
+          zIndex: 1000,
+        });
+      } else {
+        setMenuStyle({
+          position: "fixed",
+          right: rightOffset,
+          top: rect.bottom + 4,
+          bottom: "auto",
+          left: "auto",
+          minWidth: menuWidth,
+          zIndex: 1000,
+        });
+      }
+    }
+
+    updatePosition();
+
     function onPointerDown(event: MouseEvent) {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !triggerRef.current?.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     }
+    function onViewportChange() {
+      setOpen(false);
+    }
+
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [open]);
+  }, [open, items.length]);
+
+  const popover = open ? (
+    <div
+      ref={popoverRef}
+      className="menu-popover"
+      role="menu"
+      style={menuStyle}
+    >
+      {items.map((item) =>
+        item.href ? (
+          <a
+            key={item.label}
+            href={item.href}
+            download={item.download}
+            role="menuitem"
+            className={`menu-item${item.danger ? " danger" : ""}`}
+            onClick={() => setOpen(false)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </a>
+        ) : (
+          <button
+            key={item.label}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            className={`menu-item${item.danger ? " danger" : ""}`}
+            onClick={() => {
+              setOpen(false);
+              item.onClick?.();
+            }}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ),
+      )}
+    </div>
+  ) : null;
 
   return (
-    <div className="menu-wrap" ref={wrapRef}>
+    <div className="menu-wrap">
       <button
+        ref={triggerRef}
         type="button"
         className="btn btn-ghost btn-icon"
         aria-label={label}
@@ -280,40 +376,7 @@ export function ActionMenu({
       >
         <MoreHorizontal size={16} />
       </button>
-      {open && (
-        <div className="menu-popover" role="menu">
-          {items.map((item) =>
-            item.href ? (
-              <a
-                key={item.label}
-                href={item.href}
-                download={item.download}
-                role="menuitem"
-                className={`menu-item${item.danger ? " danger" : ""}`}
-                onClick={() => setOpen(false)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </a>
-            ) : (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                className={`menu-item${item.danger ? " danger" : ""}`}
-                onClick={() => {
-                  setOpen(false);
-                  item.onClick?.();
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ),
-          )}
-        </div>
-      )}
+      {popover && createPortal(popover, document.body)}
     </div>
   );
 }
