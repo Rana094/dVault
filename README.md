@@ -72,6 +72,9 @@ erDiagram
     users ||--o{ file_permissions : receives
     files ||--o{ share_links : shares
     users ||--o{ share_links : creates
+    users ||--o{ click_logs : owns
+    users ||--o{ download_logs : owns
+    users ||--o{ analytics_outbox : queues
     users {
         bigint id PK
         varchar email UK
@@ -131,6 +134,27 @@ erDiagram
         bigint max_downloads
         bigint download_count
         timestamptz revoked_at
+    }
+    click_logs {
+        uuid event_id PK
+        bigint owner_id FK
+        bigint short_url_id
+        timestamptz created_at
+    }
+    download_logs {
+        uuid event_id PK
+        bigint owner_id FK
+        bigint share_id
+        bigint file_id
+        timestamptz created_at
+    }
+    analytics_outbox {
+        uuid event_id PK
+        varchar kind
+        timestamptz occurred_at
+        bigint owner_id FK
+        bigint link_id
+        bigint file_id
     }
 ```
 
