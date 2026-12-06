@@ -21,15 +21,35 @@ public class ShareRedemptionController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.redeem(input,user==null?null:user.getAccountId()));
     }
     @PostMapping("/download")
-    public ResponseEntity<StreamingResponseBody> download(@Valid @RequestBody RedemptionInput input,@AuthenticationPrincipal AccountPrincipal user,HttpServletRequest request) {
+    public ResponseEntity<StreamingResponseBody> download(
+            @Valid @RequestBody RedemptionInput input,
+            @AuthenticationPrincipal AccountPrincipal user,
+            @RequestHeader(value = "X-Dvault-Transfer", required = false) String transferMode,
+            HttpServletRequest request) {
         limiter.check(request.getRemoteAddr());
         // Transaction commits before opening storage; a failed read/stream consumes the reserved slot.
-        var download=service.reserve(input,user==null?null:user.getAccountId());
-        InputStream source=storage.get(download.objectKey());
-        StreamingResponseBody body=output -> { try(source) { source.transferTo(output); } };
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .header(HttpHeaders.CONTENT_DISPOSITION,FilenameSanitizer.attachmentHeader(download.filename()))
-            .header("X-Content-Type-Options","nosniff").header("Referrer-Policy","no-referrer")
-            .contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(download.sizeBytes()).body(body);
+        var download = service.reserve(input, user == null ? null : user.getAccountId());
+        InputStream source = storage.get(download.objectKey());
+        StreamingResponseBody body = output -> {
+            try (source) {
+                source.transferTo(output);
+                output.flush();
+            }
+        };
+        boolean fetchTransfer = "fetch".equalsIgnoreCase(transferMode);
+        var response = ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Referrer-Policy", "no-referrer")
+                .contentLength(download.sizeBytes());
+        if (fetchTransfer) {
+            return response
+                    .contentType(MediaType.parseMediaType("application/vnd.dvault.blob"))
+                    .body(body);
+        }
+        return response
+                .header(HttpHeaders.CONTENT_DISPOSITION, FilenameSanitizer.attachmentHeader(download.filename()))
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(body);
     }
 }

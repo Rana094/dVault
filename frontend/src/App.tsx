@@ -40,6 +40,12 @@ export type WorkspaceSection =
   | "Settings"
   | "Admin";
 
+export type ShortLinkDraft = {
+  targetUrl: string;
+  shareId?: number;
+  shareLabel?: string;
+};
+
 type QuotaInfo = { usedBytes: number; quotaBytes: number };
 
 const navItems: { id: WorkspaceSection; label: string; icon: typeof LayoutGrid }[] = [
@@ -52,6 +58,15 @@ const navItems: { id: WorkspaceSection; label: string; icon: typeof LayoutGrid }
   { id: "Settings", label: "Settings", icon: Settings },
 ];
 
+const searchPlaceholders: Partial<Record<WorkspaceSection, string>> = {
+  Overview: "Search recent files…",
+  "My files": "Search files and folders…",
+  "Shared with me": "Search shared files…",
+  Transfers: "Search shares…",
+  "Short links": "Search short links…",
+  Admin: "Search users…",
+};
+
 export function App() {
   const [section, setSection] = useState<WorkspaceSection>("Overview");
   const [collapsed, setCollapsed] = useState(false);
@@ -60,6 +75,7 @@ export function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [shareTargetFileId, setShareTargetFileId] = useState<number | undefined>();
+  const [shortLinkDraft, setShortLinkDraft] = useState<ShortLinkDraft | undefined>();
   const [health, setHealth] = useState<"loading" | "UP" | "error">("loading");
   const [quota, setQuota] = useState<QuotaInfo>();
 
@@ -101,10 +117,12 @@ export function App() {
           section={section}
           setSection={(next) => {
             setSection(next);
+            setSearchQuery("");
             setMobileOpen(false);
             setCreateMenuOpen(false);
             setProfileMenuOpen(false);
             if (next !== "Transfers") setShareTargetFileId(undefined);
+            if (next !== "Short links") setShortLinkDraft(undefined);
           }}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
@@ -121,6 +139,12 @@ export function App() {
             setShareTargetFileId(fileId);
             setSection("Transfers");
           }}
+          shortLinkDraft={shortLinkDraft}
+          onShortenShare={(draft) => {
+            setShortLinkDraft(draft);
+            setSection("Short links");
+          }}
+          onClearShortLinkDraft={() => setShortLinkDraft(undefined)}
           health={health}
           onRetryHealth={() => void checkHealth()}
           quota={quota}
@@ -148,6 +172,9 @@ function WorkspaceInner({
   setSearchQuery,
   shareTargetFileId,
   onShareFile,
+  shortLinkDraft,
+  onShortenShare,
+  onClearShortLinkDraft,
   health,
   onRetryHealth,
   quota,
@@ -169,6 +196,9 @@ function WorkspaceInner({
   setSearchQuery: (q: string) => void;
   shareTargetFileId?: number;
   onShareFile: (fileId: number) => void;
+  shortLinkDraft?: ShortLinkDraft;
+  onShortenShare: (draft: ShortLinkDraft) => void;
+  onClearShortLinkDraft: () => void;
   health: "loading" | "UP" | "error";
   onRetryHealth: () => void;
   quota?: QuotaInfo;
@@ -327,17 +357,19 @@ function WorkspaceInner({
           </div>
 
           <div className="topbar-right">
-            <div className="search-input-wrap">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="search"
-                className="search-input"
-                aria-label="Filter current view"
-                placeholder="Search current view…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
+            {searchPlaceholders[section] && (
+              <div className="search-input-wrap">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  className="search-input"
+                  aria-label={searchPlaceholders[section]}
+                  placeholder={searchPlaceholders[section]}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="menu-wrap">
               <button
@@ -405,6 +437,7 @@ function WorkspaceInner({
               health={health}
               onRetryHealth={onRetryHealth}
               onNavigate={setSection}
+              searchFilter={searchQuery}
             />
           )}
           {section === "My files" && (
@@ -412,6 +445,7 @@ function WorkspaceInner({
               key="mine"
               initialView="mine"
               searchFilter={searchQuery}
+              externalSearch
               onShareFile={onShareFile}
               onStorageChanged={onRefreshQuota}
             />
@@ -421,18 +455,32 @@ function WorkspaceInner({
               key="shared"
               initialView="shared"
               searchFilter={searchQuery}
+              externalSearch
             />
           )}
           {section === "Transfers" && (
-            <Shares initialFileId={shareTargetFileId} />
+            <Shares
+              initialFileId={shareTargetFileId}
+              searchFilter={searchQuery}
+              onShortenShare={onShortenShare}
+            />
           )}
           {section === "Short links" && (
-            <ShortLinks searchFilter={searchQuery} />
+            <ShortLinks
+              searchFilter={searchQuery}
+              externalSearch
+              initialDraft={shortLinkDraft}
+              onDraftConsumed={onClearShortLinkDraft}
+            />
           )}
           {section === "Analytics" && <Analytics />}
           {section === "Settings" && <Profile onSignOut={signOut} />}
           {section === "Admin" && isAdmin && (
-            <Admin actorId={user.id ?? 0} />
+            <Admin
+              actorId={user.id ?? 0}
+              searchFilter={searchQuery}
+              externalSearch
+            />
           )}
         </main>
       </div>

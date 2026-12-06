@@ -501,7 +501,6 @@ dialog::backdrop {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
 }
 
 /* =========================================================
@@ -668,26 +667,50 @@ dialog::backdrop {
 }
 
 .auth-card {
-  width: min(92vw, 420px);
-  margin: 56px auto;
+  width: min(92vw, 432px);
+  margin: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 28px;
+  padding: 32px;
   box-shadow: var(--shadow-sm);
 }
 
+.auth-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
 .auth-card h1 {
-  margin: 16px 0 6px;
+  margin: 0 0 6px;
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
 .auth-subtitle {
-  margin: 0 0 20px;
+  margin: 0 0 22px;
   font-size: 13.5px;
   color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.auth-password-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: -6px 0 16px;
+}
+
+.auth-password-hint.valid {
+  color: var(--success);
+  font-weight: 500;
 }
 
 .auth-switch {
@@ -1393,8 +1416,15 @@ dialog::backdrop {
   border-bottom: 1px solid var(--border);
 }
 
+.short-link-row:first-child {
+  border-top-left-radius: var(--radius-lg);
+  border-top-right-radius: var(--radius-lg);
+}
+
 .short-link-row:last-child {
   border-bottom: none;
+  border-bottom-left-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-lg);
 }
 
 .short-link-row:hover {

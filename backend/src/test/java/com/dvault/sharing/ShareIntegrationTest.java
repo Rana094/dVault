@@ -97,4 +97,64 @@ class ShareIntegrationTest {
         assertEquals(share.codeHash,again.codeHash); assertEquals(0,again.downloadCount);
     }
 
+    @Test void ownerRecallsEncryptedCredentialsLinksShortUrlAndHidesAfterRevoke() throws Exception {
+        var createdRes = mvc.perform(post("/api/shares").with(user(owner)).with(csrf())
+                .contentType("application/json").content(input("PUBLIC")))
+            .andExpect(status().isCreated()).andReturn();
+        var created = mapper.readTree(createdRes.getResponse().getContentAsString());
+        long id = created.get("share").get("id").asLong();
+        String token = created.get("token").asText();
+        String code = created.get("code").asText();
+
+        var saved = shares.findById(id).orElseThrow();
+        assertNotNull(saved.encryptedToken);
+        assertNotEquals(token, saved.encryptedToken);
+        assertNotEquals(code, saved.encryptedCode);
+
+        // Owner can recall credentials with no-store; anonymous and other users are blocked
+        mvc.perform(get("/api/shares/" + id + "/credentials")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/shares/" + id + "/credentials").with(user(other))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/shares/" + id + "/credentials").with(user(owner)))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.token").value(token))
+            .andExpect(jsonPath("$.code").value(code))
+            .andExpect(jsonPath("$.shortAlias").doesNotExist());
+
+        // Cross-owner cannot link a short URL to someone else's share
+        String shortPayload = mapper.writeValueAsString(Map.of(
+                "targetUrl", "http://localhost:8088/s#" + token,
+                "alias", "share-link-demo",
+                "active", true,
+                "shareId", id));
+        mvc.perform(post("/api/urls").with(user(other)).with(csrf())
+                .contentType("application/json").content(shortPayload))
+            .andExpect(status().isNotFound());
+
+        // Owner links a short URL to the share; share view and credentials reflect it
+        mvc.perform(post("/api/urls").with(user(owner)).with(csrf())
+                .contentType("application/json").content(shortPayload))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.shareId").value(id));
+
+        mvc.perform(get("/api/shares/" + id).with(user(owner)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.fileName").value("share.txt"))
+            .andExpect(jsonPath("$.shortAlias").value("share-link-demo"))
+            .andExpect(jsonPath("$.token").doesNotExist());
+
+        mvc.perform(get("/api/shares/" + id + "/credentials").with(user(owner)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.shortAlias").value("share-link-demo"))
+            .andExpect(jsonPath("$.token").value(token));
+
+        // Revoking clears recalled token/code
+        mvc.perform(post("/api/shares/" + id + "/revoke").with(user(owner)).with(csrf()))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/shares/" + id + "/credentials").with(user(owner)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.token").doesNotExist())
+            .andExpect(jsonPath("$.code").doesNotExist());
+    }
+
 }

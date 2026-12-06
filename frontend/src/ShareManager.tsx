@@ -1,11 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Share2, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  ExternalLink,
+  Link2,
+  QrCode,
+  Search,
+  Share2,
+  SlidersHorizontal,
+} from "lucide-react";
+import type { ShortLinkDraft } from "./App";
 import { request } from "./api";
 import {
+  CopyButton,
   Dialog,
   EmptyState,
   ErrorNotice,
   Field,
+  QrCodeModal,
   SkeletonRows,
 } from "./components";
 import { formatLocalDateTimeInput } from "./format";
@@ -13,12 +23,23 @@ import { formatLocalDateTimeInput } from "./format";
 type Share = {
   id: number;
   fileId: number;
+  fileName?: string | null;
   policy: string;
   expiresAt: string | null;
   maxDownloads: number | null;
   downloadCount: number;
   revokedAt: string | null;
   codeEnabled: boolean;
+  shortAlias?: string | null;
+  shortUrlId?: number | null;
+};
+
+type ShareCredentials = {
+  shareId: number;
+  token: string | null;
+  code: string | null;
+  shortAlias: string | null;
+  shortUrlId: number | null;
 };
 
 type Page = { content: Share[]; totalPages: number };
@@ -46,14 +67,24 @@ function policyLabel(policy: string): string {
   return policy;
 }
 
-export function ShareManager({ revision }: { revision?: number }) {
+export function ShareManager({
+  revision,
+  searchFilter = "",
+  onShortenShare,
+}: {
+  revision?: number;
+  searchFilter?: string;
+  onShortenShare?: (draft: ShortLinkDraft) => void;
+}) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<Page>();
   const [selected, setSelected] = useState<Share>();
+  const [credentials, setCredentials] = useState<ShareCredentials>();
   const [policy, setPolicy] = useState("PUBLIC");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
 
   async function load() {
     setError("");
@@ -66,6 +97,7 @@ export function ShareManager({ revision }: { revision?: number }) {
 
   useEffect(() => {
     setSelected(undefined);
+    setCredentials(undefined);
     void load();
   }, [page, revision]);
 
@@ -73,10 +105,24 @@ export function ShareManager({ revision }: { revision?: number }) {
     setBusy(true);
     setError("");
     setConfirm(false);
+    setCredentials(undefined);
     try {
-      const share = await request<Share>(`/api/shares/${id}`);
+      const [share, creds] = await Promise.all([
+        request<Share>(`/api/shares/${id}`),
+        request<ShareCredentials>(`/api/shares/${id}/credentials`).catch(
+          () => undefined,
+        ),
+      ]);
       setSelected(share);
       setPolicy(share.policy);
+      if (
+        !share.revokedAt &&
+        creds &&
+        typeof creds === "object" &&
+        "shareId" in creds
+      ) {
+        setCredentials(creds);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load share.");
     } finally {
@@ -125,6 +171,7 @@ export function ShareManager({ revision }: { revision?: number }) {
           method: "POST",
         }),
       );
+      setCredentials(undefined);
       setConfirm(false);
       await load();
     } catch (e) {
@@ -133,6 +180,32 @@ export function ShareManager({ revision }: { revision?: number }) {
       setBusy(false);
     }
   }
+
+  const recipientLink = credentials?.token
+    ? `${window.location.origin}/s#${credentials.token}`
+    : "";
+  const linkedAlias = credentials?.shortAlias ?? selected?.shortAlias ?? null;
+  const linkedShortUrl = linkedAlias
+    ? `${window.location.origin}/u/${linkedAlias}`
+    : "";
+
+  const visibleShares = useMemo(() => {
+    const items = result?.content ?? [];
+    const term = searchFilter.trim().toLowerCase();
+    if (!term) return items;
+    return items.filter((share) => {
+      const state = shareState(share).toLowerCase();
+      const name = (share.fileName ?? `file #${share.fileId}`).toLowerCase();
+      const alias = (share.shortAlias ?? "").toLowerCase();
+      return (
+        `share #${share.id}`.includes(term) ||
+        name.includes(term) ||
+        alias.includes(term) ||
+        policyLabel(share.policy).toLowerCase().includes(term) ||
+        state.includes(term)
+      );
+    });
+  }, [result?.content, searchFilter]);
 
   return (
     <section className="surface" aria-labelledby="your-shares-title">
@@ -144,8 +217,8 @@ export function ShareManager({ revision }: { revision?: number }) {
           Your shares
         </h2>
         <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)" }}>
-          Credentials are revealed only at creation. Create a new share if a
-          link or code is lost.
+          Manage access policies, copy active share links, or attach a short
+          URL.
         </p>
       </div>
 
@@ -158,6 +231,12 @@ export function ShareManager({ revision }: { revision?: number }) {
           icon={<Share2 size={18} />}
           title="No shares yet"
           description="Create a share on the left to generate a controlled recipient link or code."
+        />
+      ) : !visibleShares.length ? (
+        <EmptyState
+          icon={<Search size={18} />}
+          title="No matching shares"
+          description="Try clearing the search bar to view all shares on this page."
         />
       ) : (
         <div className="data-table-wrap">
@@ -172,7 +251,7 @@ export function ShareManager({ revision }: { revision?: number }) {
               </tr>
             </thead>
             <tbody>
-              {result.content.map((share) => {
+              {visibleShares.map((share) => {
                 const state = shareState(share);
                 return (
                   <tr key={share.id}>
@@ -186,9 +265,20 @@ export function ShareManager({ revision }: { revision?: number }) {
                         Share #{share.id}
                       </button>
                       <span className="row-subtext">
-                        File #{share.fileId}
+                        {share.fileName ?? `File #${share.fileId}`}
                         {share.codeEnabled ? " · Code enabled" : ""}
                       </span>
+                      {share.shortAlias && (
+                        <a
+                          href={`/u/${share.shortAlias}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="row-subtext"
+                          style={{ color: "var(--accent)", fontWeight: 500 }}
+                        >
+                          /u/{share.shortAlias}
+                        </a>
+                      )}
                     </td>
                     <td>{policyLabel(share.policy)}</td>
                     <td>
@@ -254,6 +344,7 @@ export function ShareManager({ revision }: { revision?: number }) {
         }
         onClose={() => {
           setSelected(undefined);
+          setCredentials(undefined);
           setConfirm(false);
         }}
       >
@@ -266,13 +357,186 @@ export function ShareManager({ revision }: { revision?: number }) {
                 color: "var(--text-secondary)",
               }}
             >
-              File #{selected.fileId} · Code{" "}
+              {selected.fileName ?? `File #${selected.fileId}`} · Code{" "}
               {selected.codeEnabled ? "enabled" : "disabled"}
             </p>
             <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>
               Authorized download attempts: {selected.downloadCount}. Failed
               transfers also use a slot.
             </p>
+
+            {!selected.revokedAt && (recipientLink || linkedShortUrl) && (
+              <div
+                aria-label="Stored share credentials"
+                style={{
+                  padding: 12,
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-md)",
+                  background: "var(--bg-canvas)",
+                  display: "grid",
+                  gap: 10,
+                  marginBottom: 16,
+                }}
+              >
+                {linkedShortUrl && linkedAlias && (
+                  <div>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        marginBottom: 4,
+                      }}
+                    >
+                      Linked short URL
+                    </span>
+                    <div className="credential-row">
+                      <a
+                        href={`/u/${linkedAlias}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="credential-code"
+                      >
+                        {window.location.host}/u/{linkedAlias}
+                      </a>
+                      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                        <CopyButton
+                          text={linkedShortUrl}
+                          label="Copy"
+                          ariaLabel={`Copy /u/${linkedAlias}`}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-icon"
+                          aria-label={`QR code for /u/${linkedAlias}`}
+                          onClick={() => setQrUrl(linkedShortUrl)}
+                        >
+                          <QrCode size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {recipientLink && (
+                  <div>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        marginBottom: 4,
+                      }}
+                    >
+                      Recipient link
+                    </span>
+                    <div className="credential-row">
+                      <span className="credential-code">{recipientLink}</span>
+                      <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                        <CopyButton
+                          text={recipientLink}
+                          label="Copy"
+                          ariaLabel="Copy stored recipient link"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-icon"
+                          aria-label="Show QR code for stored recipient link"
+                          onClick={() => setQrUrl(recipientLink)}
+                        >
+                          <QrCode size={14} />
+                        </button>
+                        <a
+                          href={recipientLink}
+                          className="btn btn-sm btn-icon"
+                          aria-label="Open stored recipient link"
+                        >
+                          <ExternalLink size={14} />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {credentials?.token && (
+                  <div>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        marginBottom: 4,
+                      }}
+                    >
+                      Token
+                    </span>
+                    <div className="credential-row">
+                      <span className="credential-code">
+                        {credentials.token}
+                      </span>
+                      <CopyButton
+                        text={credentials.token}
+                        label="Copy"
+                        ariaLabel="Copy stored token"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {credentials?.code && (
+                  <div>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        marginBottom: 4,
+                      }}
+                    >
+                      Share code
+                    </span>
+                    <div className="credential-row">
+                      <span className="credential-code">
+                        {credentials.code}
+                      </span>
+                      <CopyButton
+                        text={credentials.code}
+                        label="Copy"
+                        ariaLabel="Copy stored share code"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {onShortenShare && recipientLink && (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const target = selected;
+                        setSelected(undefined);
+                        setCredentials(undefined);
+                        onShortenShare({
+                          targetUrl: recipientLink,
+                          shareId: target.id,
+                          shareLabel: target.fileName
+                            ? `Share #${target.id} (${target.fileName})`
+                            : `Share #${target.id}`,
+                        });
+                      }}
+                    >
+                      <Link2 size={14} />
+                      <span>
+                        {linkedShortUrl
+                          ? "Create another short link"
+                          : "Shorten link"}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {selected.revokedAt ? (
               <div className="notice" role="status">
@@ -413,6 +677,12 @@ export function ShareManager({ revision }: { revision?: number }) {
           </section>
         )}
       </Dialog>
+
+      <QrCodeModal
+        url={qrUrl}
+        title="Share QR code"
+        onClose={() => setQrUrl(null)}
+      />
     </section>
   );
 }

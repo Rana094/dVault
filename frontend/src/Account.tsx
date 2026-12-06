@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, LogOut, ShieldCheck } from "lucide-react";
 import { ApiError, request } from "./api";
 import { currentSession, login, logout, register, type SessionUser } from "./auth";
 import { BrandMark, ErrorNotice, Field, Loading } from "./components";
@@ -16,6 +16,7 @@ export function AccountGate({
   const [error, setError] = useState("");
   const [view, setView] = useState<"landing" | "auth">(showLanding ? "landing" : "auth");
   const [mode, setMode] = useState<"login" | "register">("login");
+  const [passwordValue, setPasswordValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -60,6 +61,7 @@ export function AccountGate({
       if (mode === "register") {
         await register(credentials);
         setMode("login");
+        setPasswordValue("");
         setMessage("Account created. Sign in to continue.");
         form.reset();
       } else {
@@ -122,7 +124,7 @@ export function AccountGate({
     return (
       <div className="auth-page">
         <section className="auth-card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="auth-card-top">
             <BrandMark />
             {showLanding ? (
               <button
@@ -130,6 +132,7 @@ export function AccountGate({
                 className="btn btn-ghost btn-sm"
                 onClick={() => {
                   setView("landing");
+                  setPasswordValue("");
                   setError("");
                 }}
               >
@@ -147,7 +150,7 @@ export function AccountGate({
           <p className="auth-subtitle">
             {mode === "login"
               ? "Enter your email and password to access your private workspace."
-              : "Register with your email. You will sign in explicitly after creating your account."}
+              : "Create a private workspace for your files, shares, and short links."}
           </p>
 
           {message && (
@@ -174,14 +177,33 @@ export function AccountGate({
               label="Password"
               type="password"
               passwordToggle
+              placeholder={
+                mode === "register"
+                  ? "At least 12 characters"
+                  : "Enter your password"
+              }
               autoComplete={mode === "login" ? "current-password" : "new-password"}
+              value={passwordValue}
+              onChange={(e) => setPasswordValue(e.target.value)}
               required
               minLength={mode === "register" ? 12 : undefined}
             />
             {mode === "register" && (
-              <p className="field-hint">Use at least 12 characters, up to 72 UTF-8 bytes.</p>
+              <p
+                className={`auth-password-hint${passwordValue.length >= 12 ? " valid" : ""}`}
+              >
+                {passwordValue.length >= 12 && (
+                  <Check size={13} aria-hidden="true" />
+                )}
+                <span>Use at least 12 characters</span>
+              </p>
             )}
-            <button disabled={busy} type="submit" className="btn btn-primary btn-full">
+            <button
+              disabled={busy}
+              type="submit"
+              className="btn btn-primary btn-full"
+              style={{ marginTop: 4 }}
+            >
               {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
             </button>
           </form>
@@ -194,6 +216,7 @@ export function AccountGate({
               disabled={busy}
               onClick={() => {
                 setMode(mode === "login" ? "register" : "login");
+                setPasswordValue("");
                 setError("");
                 setMessage("");
               }}

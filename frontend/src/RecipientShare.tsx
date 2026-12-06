@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Download, Lock } from "lucide-react";
 import { AccountGate } from "./Account";
 import { ApiError, getCsrfHeader, request } from "./api";
@@ -57,6 +57,19 @@ export function RecipientShare() {
   const [busy, setBusy] = useState(false);
   const [signIn, setSignIn] = useState(false);
   const [message, setMessage] = useState("");
+  const [savedBlob, setSavedBlob] = useState<{
+    url: string;
+    filename: string;
+    sizeBytes: number;
+  }>();
+  const revokeTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (revokeTimer.current) window.clearTimeout(revokeTimer.current);
+      if (savedBlob) URL.revokeObjectURL(savedBlob.url);
+    };
+  }, [savedBlob]);
 
   async function redeem(event: FormEvent) {
     event.preventDefault();
@@ -95,6 +108,7 @@ export function RecipientShare() {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
+          "X-Dvault-Transfer": "fetch",
           [csrf.headerName]: csrf.token,
         },
         body: JSON.stringify({
@@ -110,16 +124,31 @@ export function RecipientShare() {
           detail,
         );
       }
-      const blob = await response.blob();
+      const buffer = await response.arrayBuffer();
+      const blob = new Blob([buffer], { type: "application/octet-stream" });
+      if (preview.sizeBytes > 0 && blob.size === 0) {
+        throw new Error(
+          "The browser received an empty download response. If a browser download manager extension is enabled, pause it for this site and try again.",
+        );
+      }
+      if (revokeTimer.current) window.clearTimeout(revokeTimer.current);
+      if (savedBlob) URL.revokeObjectURL(savedBlob.url);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = preview.filename;
+      anchor.rel = "noopener";
       document.body.append(anchor);
       anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage("Download received. Check your browser downloads.");
+      window.setTimeout(() => anchor.remove(), 0);
+      setSavedBlob({ url, filename: preview.filename, sizeBytes: blob.size });
+      revokeTimer.current = window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+        setSavedBlob((current) => (current?.url === url ? undefined : current));
+      }, 300_000);
+      setMessage(
+        `Download received (${formatBytes(blob.size)}). Check your browser downloads.`,
+      );
       setPreview(undefined);
       setPassword("");
     } catch (e) {
@@ -187,8 +216,21 @@ export function RecipientShare() {
 
         {error && <ErrorNotice message={error} />}
         {message && (
-          <div className="status-banner" role="status">
-            {message}
+          <div
+            className="status-banner"
+            role="status"
+            style={{ justifyContent: "space-between", flexWrap: "wrap" }}
+          >
+            <span>{message}</span>
+            {savedBlob && (
+              <a
+                href={savedBlob.url}
+                download={savedBlob.filename}
+                className="btn btn-sm"
+              >
+                Save again
+              </a>
+            )}
           </div>
         )}
 
