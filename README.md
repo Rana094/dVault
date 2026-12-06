@@ -423,3 +423,37 @@ Combined repository verification after A7 (including merged I6 persistence tests
 1. **Short URL lifecycle & analytics:** Sign in, create a custom alias under **Short links**, open `/u/{alias}` anonymously (`302` with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`), confirm **Overview** (`GET /api/analytics`) increments `clicks`, deactivate or expire the link (`410 URL_UNAVAILABLE`, no extra click), and delete it (`404`, historical clicks preserved).
 2. **Guest (`PUBLIC`) & `PASSWORD` share flows:** Upload a file in **My vault**, create a `PUBLIC` share (`maxDownloads=1`) and a `PASSWORD` share with code enabled, copy the one-time `/s#<token>` link and 20-character code, then hide credentials. Open `/s` without signing in: preview (`POST /api/public/shares/redeem`) leaves `downloadCount` and analytics at `0`; download (`POST /api/public/shares/download`) streams the exact file bytes and increments owner `downloads`; a second download hits `410 SHARE_UNAVAILABLE`. Test wrong password (`403 SHARE_DENIED`) vs valid password with the code (`200` preview and download).
 3. **Restricted (`RESTRICTED`) & revocation/expiry lifecycle:** Create a `RESTRICTED` share; confirm anonymous and ungranted users receive `403`. Grant read access to a second user in **My vault**, sign in as that user on `/s`, preview and download (`200`, owner `downloads` increments). Revoke the read grant (`403`), then revoke the share via `POST /api/shares/{id}/revoke` (`410 SHARE_UNAVAILABLE`). For an expired share (`410 SHARE_EXPIRED`), clear or extend expiry in **Shares** to verify reactivation works while revoked shares remain permanently locked.
+
+## System architecture and design patterns overview
+
+```mermaid
+flowchart LR
+    SPA["React + TypeScript SPA (same-origin)"] --> SEC["Spring Security + CSRF + AccountStatusFilter"]
+    SEC --> AUTH["auth / user / admin"]
+    SEC --> VAULT["vault (files, folders, permissions)"]
+    SEC --> SHARE["sharing (policies, factory, redemption)"]
+    SEC --> URL["shortener (CRUD, /u/{alias} redirect)"]
+    SEC --> ANA["analytics (owner dashboard API)"]
+
+    VAULT --> ADAPTER["StorageProvider (Adapter)"]
+    ADAPTER --> LOCAL["LocalStorageProvider (Docker volume)"]
+    ADAPTER --> S3["S3StorageProvider (private S3 bucket)"]
+
+    SHARE --> EVENTS["Spring ApplicationEvents"]
+    URL --> EVENTS
+    EVENTS --> OBS["AnalyticsObserver + analytics_outbox (Observer)"]
+    OBS --> DB[("PostgreSQL 17 + Flyway V001-V007")]
+
+    AUTH --> DB
+    VAULT --> DB
+    SHARE --> DB
+    URL --> DB
+    ANA --> DB
+```
+
+| Pattern | Owner | Key participants | Purpose & SOLID benefit | Verified tests |
+| --- | --- | --- | --- | --- |
+| **Adapter** | Issac (`IsaacAneek`) | `StorageProvider`, `LocalStorageProvider`, `S3StorageProvider` | Decouples `VaultFileService` from local filesystem vs AWS S3 SDK details while enforcing streaming and size limits. | `LocalStorageProviderTest`, `S3StorageProviderTest`, `VaultPersistenceIntegrationTest` |
+| **Factory** | Alok (`2207098-ABTurjo`) | `ShareLinkFactory`, `ShareLinkFactory.Generated`, `ShareLink` | Centralizes `SecureRandom` token/code creation, SHA-256/HMAC-SHA256 digests, and BCrypt password validation with one-time reveal. | `ShareFactoryTest`, `ShareIntegrationTest` |
+| **Strategy** | Alok (`2207098-ABTurjo`) | `ShareAccessService`, `ShareAccessPolicy`, `PublicAccess`, `PasswordAccess`, `RestrictedAccess` | Enforces invariant expiry/revocation/limit gates before delegating to policy-specific authorization checks. | `SharePolicyTest`, `ShareRedemptionIntegrationTest`, `SharingAndRedirectLifecycleIntegrationTest` |
+| **Observer** | Rana (`Rana094`) + Alok publishers | `ShortUrlClickEvent`, `ShareDownloadEvent`, `AnalyticsObserver`, `AnalyticsDelivery`, `AnalyticsRecovery` | Decouples shortener/sharing from analytics via transactional `analytics_outbox` capture, `AFTER_COMMIT` idempotent delivery, and scheduled recovery. | `AnalyticsServiceTest`, `AnalyticsIntegrationTest` |
