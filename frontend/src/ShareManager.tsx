@@ -107,20 +107,21 @@ export function ShareManager({
     setConfirm(false);
     setCredentials(undefined);
     try {
-      const share = await request<Share>(`/api/shares/${id}`);
+      const [share, creds] = await Promise.all([
+        request<Share>(`/api/shares/${id}`),
+        request<ShareCredentials>(`/api/shares/${id}/credentials`).catch(
+          () => undefined,
+        ),
+      ]);
       setSelected(share);
       setPolicy(share.policy);
-      if (!share.revokedAt) {
-        try {
-          const creds = await request<ShareCredentials>(
-            `/api/shares/${id}/credentials`,
-          );
-          if (creds && typeof creds === "object" && "shareId" in creds) {
-            setCredentials(creds);
-          }
-        } catch {
-          /* Credentials stay omitted if unavailable for legacy shares. */
-        }
+      if (
+        !share.revokedAt &&
+        creds &&
+        typeof creds === "object" &&
+        "shareId" in creds
+      ) {
+        setCredentials(creds);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load share.");
