@@ -44,6 +44,7 @@ export function AccountGate({ children }: { children: (user: SessionUser) => Rea
   }
   if (user === undefined) return <Loading>Checking your session…</Loading>;
   if (!user) return <section className="panel account-panel">
+    <a href="/s">Open a shared file</a>
     <h1>{mode === "login" ? "Sign in to dVault" : "Create your account"}</h1>
     {message && <p role="status">{message}</p>}
     {error && <ErrorNotice message={error} retry={() => void restore()} />}

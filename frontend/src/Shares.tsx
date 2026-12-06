@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { request } from "./api";
+import { ShareManager } from "./ShareManager";
 import { ErrorNotice, Field, Loading } from "./components";
 type File = { id: number; originalName: string };
 type Created = { share: { id: number; policy: string }; token: string; code: string | null };
@@ -29,7 +30,7 @@ export function Shares() {
     } catch(e) { setError(e instanceof Error ? e.message : "Could not create share."); }
     finally { setBusy(false); }
   }
-  return <section className="panel"><h2>Create a share</h2>
+  return <><section className="panel"><h2>Create a share</h2>
     {error && <ErrorNotice message={error} />}
     {loading ? <Loading /> : !files.length ? <p>Upload a file in My vault to create a share.</p> : <form onSubmit={submit}>
       <label htmlFor="share-file">File</label><select name="fileId" id="share-file" required>{files.map(file=><option key={file.id} value={file.id}>{file.originalName}</option>)}</select>
@@ -43,6 +44,6 @@ export function Shares() {
     </form>}
     {error && !files.length && <button onClick={()=>void load()}>Retry loading files</button>}
     <div><button disabled={busy || page===0} onClick={()=>setPage(page-1)}>Previous files</button><button disabled={busy || page+1>=pages} onClick={()=>setPage(page+1)}>Next files</button></div>
-    {created && <section aria-label="Share credentials"><h3>Share created</h3><p>Save these now. They are shown only once.</p><dl><dt>Token</dt><dd style={{overflowWrap:"anywhere"}}>{created.token}</dd>{created.code && <><dt>Code</dt><dd>{created.code}</dd></>}</dl><p>Public redemption is not available yet.</p><button onClick={()=>setCreated(undefined)}>Hide credentials</button></section>}
-  </section>;
+    {created && <section aria-label="Share credentials"><h3>Share created</h3><p>Save these now. They are shown only once.</p><dl><dt>Token</dt><dd style={{overflowWrap:"anywhere"}}>{created.token}</dd>{created.code && <><dt>Code</dt><dd>{created.code}</dd></>}</dl><p><a href={`${window.location.origin}/s#${created.token}`}>Open recipient link</a></p><p style={{overflowWrap:"anywhere"}}>{`${window.location.origin}/s#${created.token}`}</p><button onClick={()=>setCreated(undefined)}>Hide credentials</button></section>}
+  </section><ShareManager revision={created?.share.id} /></>;
 }

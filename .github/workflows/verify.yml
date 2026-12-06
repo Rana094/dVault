@@ -53,6 +53,9 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Verify deployment script offline
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
+        working-directory: .
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -61,3 +64,44 @@ jobs:
           name: frontend-dist
           path: frontend/dist
           retention-days: 1
+
+  docker:
+    name: Docker verification
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_USERNAME: dvault_ci
+      DB_PASSWORD: ci_only_password
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start application and PostgreSQL
+        run: docker compose -p dvault-ci up --build -d --wait --wait-timeout 180
+      - name: Verify container health and restart
+        run: |
+          curl --fail --silent http://localhost:8080/api/health | python3 -c 'import sys,json; assert json.load(sys.stdin)["status"] == "UP"'
+          docker compose -p dvault-ci restart app
+          docker compose -p dvault-ci up -d --wait --wait-timeout 120
+          curl --fail --silent http://localhost:8080/api/health | python3 -c 'import sys,json; assert json.load(sys.stdin)["status"] == "UP"'
+      - name: Clean disposable CI containers and volumes
+        if: always()
+        run: docker compose -p dvault-ci down --volumes
+  deploy:
+    name: Render deployment
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [frontend, backend, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: render-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy exact verified commit and verify live status
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RENDER_PUBLIC_URL: ${{ vars.RENDER_PUBLIC_URL }}
+        run: python3 .github/scripts/deploy_render.py

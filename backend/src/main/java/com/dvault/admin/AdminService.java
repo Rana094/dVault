@@ -18,7 +18,7 @@ public class AdminService {
     public record Summary(long users, long activeUsers, long files, long usedBytes) {}
     @Transactional(readOnly = true)
     public UserPage list(int page, int size) {
-        if (page < 0 || size < 1 || size > 100) throw new AdminException(400, "INVALID_PAGE", "Use a nonnegative page and size 1–100");
+        if (page < 0 || size < 1 || size > 100) throw new AdminException(400, "INVALID_PAGE", "Use a nonnegative page and size 1â€“100");
         var result = users.findAll(PageRequest.of(page, size, Sort.by("id"))).map(UserView::from);
         return new UserPage(result.getContent(), page, size, result.getTotalElements(), result.getTotalPages());
     }
