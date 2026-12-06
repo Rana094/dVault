@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 class VaultFileServiceTest {
     @Mock VaultFileRepository files;
     @Mock VaultFolderRepository folders;
+    @Mock FilePermissionRepository permissions;
     @Mock UserAccountRepository users;
     @Mock StorageProvider storage;
     StorageProperties properties;
@@ -34,7 +35,7 @@ class VaultFileServiceTest {
         properties = new StorageProperties();
         properties.setMaxFileSizeBytes(100L);
         properties.setUserQuotaBytes(150L);
-        service = new VaultFileService(files, folders, users, storage, properties);
+        service = new VaultFileService(files, folders, permissions, users, storage, properties);
     }
 
     @Test
