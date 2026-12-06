@@ -24,6 +24,14 @@ cd ../backend
 
 On Linux/macOS use `export` for environment variables and `./mvnw` for Maven. For interactive frontend development run `npm run dev` inside `frontend`; Vite proxies `/api` and `/u` to port 8080. The frontend build is copied into the Spring Boot jar when built before Maven. Production uses the same origin; `java -jar backend/target/dvault-0.1.0-SNAPSHOT.jar` serves the built workspace at port 8080.
 
+## Docker and Compose
+
+`Dockerfile` builds the React frontend (`node:24-alpine`), packages the Spring Boot fat JAR (`eclipse-temurin:21-jdk-alpine`), and runs as a non-root user (`dvault`) on `eclipse-temurin:21-jre-alpine` with an `/api/health` healthcheck. `docker-compose.yml` starts PostgreSQL 17 and the application with named volumes `dvault_pgdata` (database state) and `dvault_storage` (local vault objects at `/var/lib/dvault/storage`).
+
+1. Copy `.env.example` to `.env` and set non-placeholder `DB_USERNAME` and `DB_PASSWORD` (plus optional `STORAGE_MODE=s3` and `STORAGE_S3_*` variables for a private S3-compatible bucket).
+2. Start cleanly: `docker compose up --build -d` and verify `docker compose ps` shows both `postgres` and `app` healthy, and `curl -fsS http://localhost:8080/api/health` returns `{"status":"UP"}`.
+3. Verify restart durability: register/sign in, upload a file, run `docker compose restart` (or `docker compose down && docker compose up -d` without `-v`), then confirm the account, file metadata, and downloaded bytes remain intact.
+
 ## Architecture and shared contracts
 
 - Backend: Java 21 / Spring Boot, Spring Security, JPA, Flyway and PostgreSQL. Feature packages are `com.dvault.auth`, `user`, `vault`, `storage`, `sharing`, `shortener`, `analytics`, `admin`, `security`, and `common`. Add packages when implementing their features. Controllers call services; services own transactions and use repositories/adapters. Return DTOs, never entities or storage object keys.
