@@ -1,0 +1,14 @@
+.git
+.gitignore
+.planning
+AGENTS.md
+.env
+.env.*
+!.env.example
+README.md
+frontend/node_modules
+frontend/dist
+backend/target
+storage
+uploads
+*.log
