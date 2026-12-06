@@ -46,6 +46,10 @@ class ShareIntegrationTest {
         assertNotEquals(body.get("code").asText(),saved.codeHash);
         return id;
     }
+    @Test void recipientPageIsPublicButDoesNotExposeOtherServerRoutes() throws Exception {
+        mvc.perform(get("/s")).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/s/anything")).andExpect(status().isUnauthorized());
+    }
     @Test void ownerCrudNeverRevealsSecretsAgain() throws Exception {
         long id=create();
         mvc.perform(get("/api/shares/"+id).with(user(owner))).andExpect(status().isOk()).andExpect(jsonPath("$.token").doesNotExist()).andExpect(jsonPath("$.tokenHash").doesNotExist());
@@ -74,4 +78,22 @@ class ShareIntegrationTest {
         mvc.perform(delete("/api/files/"+fileId).with(user(owner)).with(csrf())).andExpect(status().isNoContent());
         assertTrue(shares.findById(id).isEmpty());
     }
+    @Test void revokeExpiredSharePreservesSettingsAndIsOwnerOnlyIdempotentAndCsrfProtected() throws Exception {
+        long id=create();
+        var share=shares.findById(id).orElseThrow();
+        var expiry=java.time.Instant.now().minusSeconds(60).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        share.expiresAt=expiry; shares.saveAndFlush(share);
+        mvc.perform(get("/api/shares/"+id).with(user(owner))).andExpect(jsonPath("$.codeEnabled").value(true));
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(other)).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner)).with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.revokedAt").isNotEmpty());
+        var first=shares.findById(id).orElseThrow();
+        mvc.perform(post("/api/shares/"+id+"/revoke").with(user(owner)).with(csrf())).andExpect(status().isOk());
+        var again=shares.findById(id).orElseThrow();
+        assertEquals(first.revokedAt,again.revokedAt);
+        assertEquals(expiry,again.expiresAt); assertEquals(share.tokenHash,again.tokenHash);
+        assertEquals(share.codeHash,again.codeHash); assertEquals(0,again.downloadCount);
+    }
+
 }
