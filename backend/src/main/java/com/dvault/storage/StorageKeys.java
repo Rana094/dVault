@@ -17,7 +17,7 @@ public final class StorageKeys {
     }
 
     public static String generateGuestObjectKey() {
-        return "guest/" + UUID.randomUUID();
+        return "vault/guest/" + UUID.randomUUID();
     }
 
     public static String validateObjectKey(String objectKey) {

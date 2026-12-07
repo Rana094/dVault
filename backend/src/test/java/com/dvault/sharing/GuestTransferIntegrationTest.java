@@ -78,6 +78,7 @@ class GuestTransferIntegrationTest {
         var rows = repository.findAll();
         assertEquals(1, rows.size());
         assertEquals(ShareLinkFactory.hash(token), rows.get(0).getTokenHash());
+        assertTrue(rows.get(0).getObjectKey().startsWith("vault/guest/"));
         assertTrue(storage.exists(rows.get(0).getObjectKey()));
 
         // Preview via existing public share endpoint

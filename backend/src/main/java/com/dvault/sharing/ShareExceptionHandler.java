@@ -2,6 +2,8 @@ package com.dvault.sharing;
 import com.dvault.common.ApiError;
 import com.dvault.storage.StorageException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,10 +13,16 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 @RestControllerAdvice(assignableTypes={ShareController.class,ShareRedemptionController.class,GuestTransferController.class})
 public class ShareExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(ShareExceptionHandler.class);
+
     @ExceptionHandler(StorageException.class)
     ResponseEntity<ApiError> storage(StorageException ex, HttpServletRequest request) {
         if (ex.getStatus() == HttpStatus.PAYLOAD_TOO_LARGE) {
             return ResponseEntity.status(413).body(ApiError.of(413, "FILE_TOO_LARGE", ex.getMessage(), request.getRequestURI()));
+        }
+        log.warn("Storage operation failed on {}: {} ({})", request.getRequestURI(), ex.getCode(), ex.getMessage(), ex);
+        if (request.getRequestURI().startsWith("/api/public/guest-transfers")) {
+            return ResponseEntity.status(503).body(ApiError.of(503, "UPLOAD_UNAVAILABLE", "Temporary file storage is unavailable. Please try again.", request.getRequestURI()));
         }
         return ResponseEntity.status(503).body(ApiError.of(503, "DOWNLOAD_UNAVAILABLE", "File download is unavailable", request.getRequestURI()));
     }
