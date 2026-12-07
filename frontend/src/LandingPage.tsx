@@ -1,6 +1,37 @@
-import { useState, type FormEvent } from "react";
-import { ArrowRight, FolderLock, Link2, Share2, Upload } from "lucide-react";
-import { BrandMark, ErrorNotice } from "./components";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+} from "react";
+import {
+  ArrowRight,
+  Clock,
+  ExternalLink,
+  FolderLock,
+  Link2,
+  QrCode,
+  Share2,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  BrandMark,
+  CopyButton,
+  ErrorNotice,
+  FileTypeIcon,
+  QrCodeModal,
+} from "./components";
+import { formatBytes } from "./format";
+import {
+  GUEST_MAX_FILE_BYTES,
+  GUEST_TTL_MINUTES,
+  formatRemainingCountdown,
+  revokeGuestTransfer,
+  uploadGuestFile,
+  type GuestTransferCreated,
+} from "./guestTransfer";
 
 type QuickTab = "shorten" | "send" | "receive";
 
@@ -16,9 +47,117 @@ export function LandingPage({
   const [receiveInput, setReceiveInput] = useState("");
   const [receiveError, setReceiveError] = useState("");
 
+  // Instant no-account transfer state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [sendNotice, setSendNotice] = useState("");
+  const [guestTransfer, setGuestTransfer] =
+    useState<GuestTransferCreated | null>(null);
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [revoking, setRevoking] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const guestFileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!guestTransfer) {
+      setRemainingMs(0);
+      return;
+    }
+    const targetMs = Date.parse(guestTransfer.expiresAt);
+    const updateRemaining = () => {
+      setRemainingMs(Math.max(0, targetMs - Date.now()));
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [guestTransfer]);
+
   function handleShorten(event: FormEvent) {
     event.preventDefault();
     onSignIn("Sign in or create an account to shorten and manage your links.");
+  }
+
+  function handleSelectGuestFile(file: File | null | undefined) {
+    setSendError("");
+    setSendNotice("");
+    if (!file) return;
+    if (file.size <= 0) {
+      setSelectedFile(null);
+      setSendError("Select a non-empty file to send.");
+      return;
+    }
+    if (file.size > GUEST_MAX_FILE_BYTES) {
+      setSelectedFile(null);
+      setSendError(
+        `This file is ${formatBytes(file.size)}. Instant transfers are limited to 10 MB — sign in for larger files.`,
+      );
+      return;
+    }
+    setSelectedFile(file);
+  }
+
+  function handleGuestDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragging(false);
+    handleSelectGuestFile(event.dataTransfer.files?.[0]);
+  }
+
+  async function handleGuestUpload(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedFile) {
+      setSendError("Choose a file up to 10 MB to send instantly.");
+      return;
+    }
+    setSending(true);
+    setSendError("");
+    setSendNotice("");
+    try {
+      const created = await uploadGuestFile(selectedFile);
+      setGuestTransfer(created);
+      setSelectedFile(null);
+      if (guestFileInput.current) guestFileInput.current.value = "";
+    } catch (err) {
+      setSendError(
+        err instanceof Error
+          ? err.message
+          : "Could not upload temporary file.",
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleGuestRevoke() {
+    if (!guestTransfer) return;
+    setRevoking(true);
+    setSendError("");
+    try {
+      await revokeGuestTransfer(guestTransfer.token);
+      setGuestTransfer(null);
+      setQrOpen(false);
+      setSendNotice(
+        "Temporary link revoked and file permanently deleted from storage and database.",
+      );
+    } catch (err) {
+      setSendError(
+        err instanceof Error
+          ? err.message
+          : "Could not delete temporary transfer.",
+      );
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  function resetGuestSend() {
+    setGuestTransfer(null);
+    setSelectedFile(null);
+    setSendError("");
+    setSendNotice("");
+    setQrOpen(false);
+    if (guestFileInput.current) guestFileInput.current.value = "";
   }
 
   function handleReceive(event: FormEvent) {
@@ -35,7 +174,11 @@ export function LandingPage({
     }
     try {
       const parsed = new URL(trimmed);
-      if (parsed.origin === window.location.origin && parsed.pathname === "/s" && parsed.hash.length > 1) {
+      if (
+        parsed.origin === window.location.origin &&
+        parsed.pathname === "/s" &&
+        parsed.hash.length > 1
+      ) {
         window.location.assign(`/s${parsed.hash}`);
         return;
       }
@@ -46,8 +189,15 @@ export function LandingPage({
       window.location.assign(`/s#${trimmed.toUpperCase()}`);
       return;
     }
-    setReceiveError("Enter a valid dVault share link, 64-character token, or 20-character code.");
+    setReceiveError(
+      "Enter a valid dVault share link, 64-character token, or 20-character code.",
+    );
   }
+
+  const guestShareUrl = guestTransfer
+    ? `${window.location.origin}/s#${guestTransfer.token}`
+    : "";
+  const guestExpired = guestTransfer !== null && remainingMs <= 0;
 
   return (
     <div className="landing-shell">
@@ -61,10 +211,18 @@ export function LandingPage({
             <a href="/s">Receive files</a>
           </nav>
           <div className="landing-nav-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => onSignIn()}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => onSignIn()}
+            >
               Sign in
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => onGetStarted()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onGetStarted()}
+            >
               Get started
             </button>
           </div>
@@ -78,10 +236,16 @@ export function LandingPage({
             <br />
             One place.
           </h1>
-          <p>Store files, share securely and shorten links without the clutter.</p>
+          <p>
+            Store files, share securely and shorten links without the clutter.
+          </p>
 
           <div className="quick-box">
-            <div className="segmented" role="tablist" aria-label="Quick actions">
+            <div
+              className="segmented"
+              role="tablist"
+              aria-label="Quick actions"
+            >
               <button
                 type="button"
                 role="tab"
@@ -121,7 +285,8 @@ export function LandingPage({
                   />
                 </div>
                 <p className="field-hint">
-                  Short links are private to your account. Sign in to save aliases, set expiry and track redirects.
+                  Short links are private to your account. Sign in to save
+                  aliases, set expiry and track redirects.
                 </p>
                 <button type="submit" className="btn btn-primary btn-full">
                   <span>Shorten URL</span>
@@ -132,23 +297,205 @@ export function LandingPage({
 
             {tab === "send" && (
               <div>
-                <div className="dropzone" style={{ marginBottom: 12 }}>
-                  <div className="dropzone-copy">
-                    <Upload size={16} />
-                    <span>Upload files to your vault, then share via link, password, or read grant.</span>
+                {sendError && <ErrorNotice message={sendError} />}
+                {sendNotice && (
+                  <div className="status-banner" role="status">
+                    {sendNotice}
                   </div>
-                </div>
-                <p className="field-hint">
-                  Uploading requires an authenticated session so your storage quota and share permissions stay private.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-full"
-                  onClick={() => onGetStarted("Sign in or create an account to upload and share files.")}
-                >
-                  <span>Sign in to send a file</span>
-                  <ArrowRight size={15} />
-                </button>
+                )}
+
+                {guestTransfer ? (
+                  <div className="guest-result-card">
+                    <div className="guest-result-head">
+                      <div className="row-name-cell">
+                        <FileTypeIcon
+                          name={guestTransfer.filename}
+                          contentType={guestTransfer.contentType}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontWeight: 500,
+                              fontSize: 13.5,
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            {guestTransfer.filename}
+                          </div>
+                          <span className="row-subtext">
+                            {formatBytes(guestTransfer.sizeBytes)}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`guest-ttl-badge${guestExpired ? " expired" : ""}`}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Clock size={12} aria-hidden="true" />
+                        <span>
+                          {guestExpired
+                            ? "Expired & deleted"
+                            : `Auto-deletes in ${formatRemainingCountdown(remainingMs)}`}
+                        </span>
+                      </span>
+                    </div>
+
+                    {guestExpired ? (
+                      <p className="field-hint" style={{ marginBottom: 12 }}>
+                        This 10-minute link has expired. Its file is revoked and
+                        removed from storage and the database.
+                      </p>
+                    ) : (
+                      <>
+                        <div
+                          className="credential-code"
+                          aria-label="Temporary share link"
+                        >
+                          {guestShareUrl}
+                        </div>
+                        <div className="guest-result-actions">
+                          <CopyButton text={guestShareUrl} label="Copy link" />
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setQrOpen(true)}
+                          >
+                            <QrCode size={14} />
+                            <span>QR</span>
+                          </button>
+                          <a
+                            href={`/s#${guestTransfer.token}`}
+                            className="btn btn-sm"
+                          >
+                            <ExternalLink size={14} />
+                            <span>Open</span>
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            disabled={revoking}
+                            onClick={() => void handleGuestRevoke()}
+                          >
+                            <Trash2 size={14} />
+                            <span>{revoking ? "Deleting…" : "Delete now"}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    <div className="guest-result-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={resetGuestSend}
+                      >
+                        Send another file
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          onGetStarted(
+                            "Sign in or create an account for files up to 25 MB, passwords, and permanent storage.",
+                          )
+                        }
+                      >
+                        Sign in for larger files
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={(e) => void handleGuestUpload(e)}>
+                    <div
+                      className={`dropzone guest-dropzone${dragging ? " dragging" : ""}`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={() => setDragging(false)}
+                      onDrop={handleGuestDrop}
+                      onClick={() => guestFileInput.current?.click()}
+                    >
+                      <input
+                        ref={guestFileInput}
+                        id="landing-guest-file"
+                        type="file"
+                        className="sr-only"
+                        aria-label="Choose file for instant transfer"
+                        disabled={sending}
+                        onChange={(e) =>
+                          handleSelectGuestFile(e.target.files?.[0])
+                        }
+                      />
+                      {selectedFile ? (
+                        <div className="row-name-cell" style={{ width: "100%" }}>
+                          <FileTypeIcon
+                            name={selectedFile.name}
+                            contentType={selectedFile.type}
+                          />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontWeight: 500,
+                                fontSize: 13.5,
+                                overflowWrap: "anywhere",
+                              }}
+                            >
+                              {selectedFile.name}
+                            </div>
+                            <span className="row-subtext">
+                              {formatBytes(selectedFile.size)} · Click to change
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="dropzone-copy">
+                          <Upload size={16} />
+                          <span>
+                            Drop a file here or click to choose — instant send
+                            without an account.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="guest-limits-row" aria-label="Guest transfer limits">
+                      <span>No account needed</span>
+                      <span>Max 10 MB</span>
+                      <span>Auto-deletes in {GUEST_TTL_MINUTES}m</span>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-full"
+                      disabled={sending || !selectedFile}
+                    >
+                      <span>
+                        {sending
+                          ? "Uploading temporary file…"
+                          : "Upload & create 10-min link"}
+                      </span>
+                      <ArrowRight size={15} />
+                    </button>
+
+                    <div className="guest-signin-alt">
+                      <span>Need larger files, passwords, or private vault?</span>
+                      <button
+                        type="button"
+                        className="row-title-btn"
+                        style={{ fontSize: 12.5, color: "var(--accent)" }}
+                        onClick={() =>
+                          onGetStarted(
+                            "Sign in or create an account to upload larger files and manage permanent shares.",
+                          )
+                        }
+                      >
+                        Sign in to send a file
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             )}
 
@@ -156,7 +503,9 @@ export function LandingPage({
               <form onSubmit={handleReceive}>
                 {receiveError && <ErrorNotice message={receiveError} />}
                 <div className="field">
-                  <label htmlFor="landing-receive">Share link, token, or 20-character code</label>
+                  <label htmlFor="landing-receive">
+                    Share link, token, or 20-character code
+                  </label>
                   <input
                     id="landing-receive"
                     type="text"
@@ -167,7 +516,9 @@ export function LandingPage({
                   />
                 </div>
                 <p className="field-hint">
-                  Public and password-protected shares work without an account. Restricted shares allow sign-in on the next screen.
+                  Public, temporary 10-minute, and password-protected shares
+                  work without an account. Restricted shares allow sign-in on
+                  the next screen.
                 </p>
                 <button type="submit" className="btn btn-primary btn-full">
                   <span>Open shared file</span>
@@ -178,23 +529,30 @@ export function LandingPage({
           </div>
         </section>
 
-        <section id="features" className="landing-features" aria-label="Core capabilities">
+        <section
+          id="features"
+          className="landing-features"
+          aria-label="Core capabilities"
+        >
           <div className="feature-col">
             <div className="feature-col-icon" aria-hidden="true">
               <FolderLock size={20} />
             </div>
             <h2>Private file vault</h2>
             <p>
-              Organize files in nested folders with enforced storage quotas, streaming downloads and owner-controlled read permissions.
+              Organize files in nested folders with enforced storage quotas,
+              streaming downloads and owner-controlled read permissions.
             </p>
           </div>
           <div className="feature-col">
             <div className="feature-col-icon" aria-hidden="true">
               <Share2 size={20} />
             </div>
-            <h2>Controlled sharing</h2>
+            <h2>Controlled &amp; instant sharing</h2>
             <p>
-              Create public, password-protected or named-user links with optional share codes, expiration dates, download limits and instant revocation.
+              Send emergency files up to 10 MB without signing in (auto-deleted
+              in 10 minutes), or sign in for password-protected and named-user
+              links.
             </p>
           </div>
           <div className="feature-col">
@@ -203,15 +561,23 @@ export function LandingPage({
             </div>
             <h2>Short links &amp; activity</h2>
             <p>
-              Shorten validated HTTP(S) destinations with custom or generated aliases, QR codes and transactional owner analytics.
+              Shorten validated HTTP(S) destinations with custom or generated
+              aliases, QR codes and transactional owner analytics.
             </p>
           </div>
         </section>
       </main>
 
       <footer className="landing-footer">
-        dVault — Server-session authenticated workspace. No browser token storage.
+        dVault — Server-session authenticated workspace. No browser token
+        storage.
       </footer>
+
+      <QrCodeModal
+        url={qrOpen && guestTransfer && !guestExpired ? guestShareUrl : null}
+        title="Temporary share QR code"
+        onClose={() => setQrOpen(false)}
+      />
     </div>
   );
 }
