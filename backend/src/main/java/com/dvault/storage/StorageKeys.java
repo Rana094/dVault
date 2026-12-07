@@ -16,6 +16,10 @@ public final class StorageKeys {
         return "vault/" + ownerId + "/" + UUID.randomUUID();
     }
 
+    public static String generateGuestObjectKey() {
+        return "guest/" + UUID.randomUUID();
+    }
+
     public static String validateObjectKey(String objectKey) {
         if (objectKey == null || objectKey.isBlank()) {
             throw StorageException.invalidInput("Object key must not be blank");
