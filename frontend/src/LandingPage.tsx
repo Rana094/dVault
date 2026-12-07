@@ -32,6 +32,11 @@ import {
   uploadGuestFile,
   type GuestTransferCreated,
 } from "./guestTransfer";
+import {
+  GUEST_SHORT_URL_TTL_MINUTES,
+  createGuestShortUrl,
+  type GuestShortUrlCreated,
+} from "./guestShortUrl";
 
 type QuickTab = "shorten" | "send" | "receive";
 
@@ -44,6 +49,12 @@ export function LandingPage({
 }) {
   const [tab, setTab] = useState<QuickTab>("shorten");
   const [urlInput, setUrlInput] = useState("");
+  const [shortening, setShortening] = useState(false);
+  const [shortenError, setShortenError] = useState("");
+  const [guestShortUrl, setGuestShortUrl] =
+    useState<GuestShortUrlCreated | null>(null);
+  const [shortRemainingMs, setShortRemainingMs] = useState(0);
+  const [shortQrOpen, setShortQrOpen] = useState(false);
   const [receiveInput, setReceiveInput] = useState("");
   const [receiveError, setReceiveError] = useState("");
 
@@ -74,9 +85,42 @@ export function LandingPage({
     return () => window.clearInterval(timer);
   }, [guestTransfer]);
 
-  function handleShorten(event: FormEvent) {
+  useEffect(() => {
+    if (!guestShortUrl) {
+      setShortRemainingMs(0);
+      return;
+    }
+    const targetMs = Date.parse(guestShortUrl.expiresAt);
+    const updateRemaining = () => {
+      setShortRemainingMs(Math.max(0, targetMs - Date.now()));
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [guestShortUrl]);
+
+  async function handleShorten(event: FormEvent) {
     event.preventDefault();
-    onSignIn("Sign in or create an account to shorten and manage your links.");
+    setShortening(true);
+    setShortenError("");
+    try {
+      const created = await createGuestShortUrl(urlInput);
+      setGuestShortUrl(created);
+      setUrlInput("");
+    } catch (err) {
+      setShortenError(
+        err instanceof Error ? err.message : "Could not shorten link.",
+      );
+    } finally {
+      setShortening(false);
+    }
+  }
+
+  function resetGuestShorten() {
+    setGuestShortUrl(null);
+    setShortenError("");
+    setShortQrOpen(false);
+    setUrlInput("");
   }
 
   function handleSelectGuestFile(file: File | null | undefined) {
@@ -198,6 +242,10 @@ export function LandingPage({
     ? `${window.location.origin}/s#${guestTransfer.token}`
     : "";
   const guestExpired = guestTransfer !== null && remainingMs <= 0;
+  const guestShortFullUrl = guestShortUrl
+    ? `${window.location.origin}/u/${guestShortUrl.alias}`
+    : "";
+  const guestShortExpired = guestShortUrl !== null && shortRemainingMs <= 0;
 
   return (
     <div className="landing-shell">
@@ -273,26 +321,154 @@ export function LandingPage({
             </div>
 
             {tab === "shorten" && (
-              <form onSubmit={handleShorten}>
-                <div className="field">
-                  <label htmlFor="landing-url">Destination URL</label>
-                  <input
-                    id="landing-url"
-                    type="url"
-                    placeholder="https://example.com/your-long-link"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                  />
-                </div>
-                <p className="field-hint">
-                  Short links are private to your account. Sign in to save
-                  aliases, set expiry and track redirects.
-                </p>
-                <button type="submit" className="btn btn-primary btn-full">
-                  <span>Shorten URL</span>
-                  <ArrowRight size={15} />
-                </button>
-              </form>
+              <div>
+                {shortenError && <ErrorNotice message={shortenError} />}
+
+                {guestShortUrl ? (
+                  <div className="guest-result-card">
+                    <div className="guest-result-head">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontWeight: 500,
+                            fontSize: 13.5,
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          /u/{guestShortUrl.alias}
+                        </div>
+                        <span
+                          className="row-subtext"
+                          style={{ overflowWrap: "anywhere" }}
+                        >
+                          {guestShortUrl.targetUrl}
+                        </span>
+                      </div>
+                      <span
+                        className={`guest-ttl-badge${guestShortExpired ? " expired" : ""}`}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Clock size={12} aria-hidden="true" />
+                        <span>
+                          {guestShortExpired
+                            ? "Expired & deleted"
+                            : `Auto-deletes in ${formatRemainingCountdown(shortRemainingMs)}`}
+                        </span>
+                      </span>
+                    </div>
+
+                    {guestShortExpired ? (
+                      <p className="field-hint" style={{ marginBottom: 12 }}>
+                        This 10-minute short link has expired and been removed
+                        from the database.
+                      </p>
+                    ) : (
+                      <>
+                        <div
+                          className="credential-code"
+                          aria-label="Temporary short link"
+                        >
+                          {guestShortFullUrl}
+                        </div>
+                        <div className="guest-result-actions">
+                          <CopyButton
+                            text={guestShortFullUrl}
+                            label="Copy link"
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setShortQrOpen(true)}
+                          >
+                            <QrCode size={14} />
+                            <span>QR</span>
+                          </button>
+                          <a
+                            href={`/u/${guestShortUrl.alias}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-sm"
+                          >
+                            <ExternalLink size={14} />
+                            <span>Open</span>
+                          </a>
+                        </div>
+                      </>
+                    )}
+
+                    <div className="guest-result-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={resetGuestShorten}
+                      >
+                        Shorten another URL
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          onSignIn(
+                            "Sign in or create an account to save permanent links, custom aliases, and click analytics.",
+                          )
+                        }
+                      >
+                        Sign in for permanent links
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={(e) => void handleShorten(e)} noValidate>
+                    <div className="field">
+                      <label htmlFor="landing-url">Destination URL</label>
+                      <input
+                        id="landing-url"
+                        type="url"
+                        placeholder="https://example.com/your-long-link"
+                        value={urlInput}
+                        onChange={(e) => {
+                          setUrlInput(e.target.value);
+                          if (shortenError) setShortenError("");
+                        }}
+                      />
+                    </div>
+                    <div
+                      className="guest-limits-row"
+                      aria-label="Guest short link limits"
+                    >
+                      <span>No account needed</span>
+                      <span>HTTP(S) links</span>
+                      <span>Auto-deletes in {GUEST_SHORT_URL_TTL_MINUTES}m</span>
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-full"
+                      disabled={shortening}
+                    >
+                      <span>
+                        {shortening ? "Creating short link…" : "Shorten URL"}
+                      </span>
+                      <ArrowRight size={15} />
+                    </button>
+                    <div className="guest-signin-alt">
+                      <span>Want custom aliases, permanent links, or analytics?</span>
+                      <button
+                        type="button"
+                        className="row-title-btn"
+                        style={{ fontSize: 12.5, color: "var(--accent)" }}
+                        onClick={() =>
+                          onSignIn(
+                            "Sign in or create an account to shorten and manage your links.",
+                          )
+                        }
+                      >
+                        Sign in to manage links
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             )}
 
             {tab === "send" && (
@@ -577,6 +753,15 @@ export function LandingPage({
         url={qrOpen && guestTransfer && !guestExpired ? guestShareUrl : null}
         title="Temporary share QR code"
         onClose={() => setQrOpen(false)}
+      />
+      <QrCodeModal
+        url={
+          shortQrOpen && guestShortUrl && !guestShortExpired
+            ? guestShortFullUrl
+            : null
+        }
+        title="Temporary short link QR code"
+        onClose={() => setShortQrOpen(false)}
       />
     </div>
   );

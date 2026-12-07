@@ -16,9 +16,10 @@ public class ShortUrlService {
     private final UserAccountRepository users;
     private final AliasGenerator generator;
     private final ShareLinkRepository shares;
+    private final GuestShortUrlRepository guestUrls;
 
     public ShortUrlService(ShortUrlRepository urls, UserAccountRepository users, AliasGenerator generator) {
-        this(urls, users, generator, null);
+        this(urls, users, generator, null, null);
     }
 
     @Autowired
@@ -26,11 +27,13 @@ public class ShortUrlService {
             ShortUrlRepository urls,
             UserAccountRepository users,
             AliasGenerator generator,
-            ShareLinkRepository shares) {
+            ShareLinkRepository shares,
+            GuestShortUrlRepository guestUrls) {
         this.urls = urls;
         this.users = users;
         this.generator = generator;
         this.shares = shares;
+        this.guestUrls = guestUrls;
     }
 
     @Transactional
@@ -57,7 +60,7 @@ public class ShortUrlService {
         var url = owned(ownerId, id);
         String target = validateTarget(input.targetUrl());
         String alias = input.alias() == null || input.alias().isBlank() ? url.getAlias() : validateAlias(input.alias());
-        if (!alias.equals(url.getAlias()) && urls.existsByAlias(alias)) throw collision();
+        if (!alias.equals(url.getAlias()) && aliasTaken(alias)) throw collision();
         if (input.shareId() != null) {
             url.linkShare(validateOwnedShare(ownerId, input.shareId()));
         }
@@ -86,15 +89,19 @@ public class ShortUrlService {
         catch (DataIntegrityViolationException conflict) { throw collision(); }
     }
 
+    private boolean aliasTaken(String alias) {
+        return urls.existsByAlias(alias) || (guestUrls != null && guestUrls.existsByAlias(alias));
+    }
+
     private String resolveAlias(String requested) {
         if (requested != null && !requested.isBlank()) {
             String alias = validateAlias(requested);
-            if (urls.existsByAlias(alias)) throw collision();
+            if (aliasTaken(alias)) throw collision();
             return alias;
         }
         for (int attempt = 0; attempt < 8; attempt++) {
             String candidate = generator.nextAlias();
-            if (!urls.existsByAlias(candidate)) return candidate;
+            if (!aliasTaken(candidate)) return candidate;
         }
         throw collision();
     }
