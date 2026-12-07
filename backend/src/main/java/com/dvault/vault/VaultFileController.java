@@ -67,6 +67,7 @@ public class VaultFileController {
         StreamingResponseBody body = output -> {
             try (InputStream in = download.stream()) {
                 in.transferTo(output);
+                output.flush();
             }
         };
         return ResponseEntity.ok()
