@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -103,6 +102,36 @@ function TreeGuides({ depth }: { depth: number }) {
   );
 }
 
+function DisclosureTriangle({ expanded }: { expanded: boolean }) {
+  return (
+    <svg
+      width="9"
+      height="9"
+      viewBox="0 0 10 10"
+      aria-hidden="true"
+      className={`tree-triangle${expanded ? " expanded" : ""}`}
+    >
+      <path d="M2.5 1.2L8.5 5L2.5 8.8Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function formatFolderSummary(state?: FolderChildrenState): string {
+  if (!state || state.loading || state.error) return "";
+  const parts: string[] = [];
+  if (state.folders.length > 0) {
+    parts.push(
+      `${state.folders.length} ${state.folders.length === 1 ? "folder" : "folders"}`,
+    );
+  }
+  if (state.totalFiles > 0) {
+    parts.push(
+      `${state.totalFiles} ${state.totalFiles === 1 ? "file" : "files"}`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" · ") : "Empty";
+}
+
 export function VaultFiles({
   initialView = "mine",
   searchFilter = "",
@@ -141,6 +170,10 @@ export function VaultFiles({
   const [actionError, setActionError] = useState("");
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderParent, setNewFolderParent] = useState<{
+    id: number | null;
+    path: string;
+  } | null>(null);
   const [editing, setEditing] = useState<VaultFile>();
   const [deleting, setDeleting] = useState<VaultFile>();
   const [editingFolder, setEditingFolder] = useState<VaultFolder>();
@@ -151,49 +184,68 @@ export function VaultFiles({
   const [permissionError, setPermissionError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const uploadTargetFolderIdRef = useRef<number | null>(null);
   const expandedIdsRef = useRef<Set<number>>(expandedIds);
   expandedIdsRef.current = expandedIds;
 
-  const loadFolderChildren = useCallback(async (folderId: number) => {
-    setChildrenByFolder((prev) => ({
-      ...prev,
-      [folderId]: {
-        loading: true,
-        folders: prev[folderId]?.folders ?? [],
-        files: prev[folderId]?.files ?? [],
-        totalFiles: prev[folderId]?.totalFiles ?? 0,
-      },
-    }));
-    try {
-      const [subFolders, subFiles] = await Promise.all([
-        listFolders(folderId),
-        listFiles(0, folderId),
-      ]);
+  const loadFolderChildren = useCallback(
+    async (folderId: number): Promise<VaultFolder[]> => {
       setChildrenByFolder((prev) => ({
         ...prev,
         [folderId]: {
-          loading: false,
-          folders: subFolders.folders,
-          files: subFiles.content,
-          totalFiles: subFiles.totalElements,
+          loading: true,
+          folders: prev[folderId]?.folders ?? [],
+          files: prev[folderId]?.files ?? [],
+          totalFiles: prev[folderId]?.totalFiles ?? 0,
         },
       }));
-    } catch (err) {
-      setChildrenByFolder((prev) => ({
-        ...prev,
-        [folderId]: {
-          loading: false,
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not load folder contents.",
-          folders: [],
-          files: [],
-          totalFiles: 0,
-        },
-      }));
-    }
-  }, []);
+      try {
+        const [subFolders, firstFilesPage] = await Promise.all([
+          listFolders(folderId),
+          listFiles(0, folderId),
+        ]);
+        let allFiles = firstFilesPage.content;
+        const maxExtraPages = Math.min(firstFilesPage.totalPages - 1, 9);
+        if (maxExtraPages > 0) {
+          const restPages = await Promise.all(
+            Array.from({ length: maxExtraPages }, (_, idx) =>
+              listFiles(idx + 1, folderId),
+            ),
+          );
+          allFiles = [
+            ...allFiles,
+            ...restPages.flatMap((pageRes) => pageRes.content),
+          ];
+        }
+        setChildrenByFolder((prev) => ({
+          ...prev,
+          [folderId]: {
+            loading: false,
+            folders: subFolders.folders,
+            files: allFiles,
+            totalFiles: firstFilesPage.totalElements,
+          },
+        }));
+        return subFolders.folders;
+      } catch (err) {
+        setChildrenByFolder((prev) => ({
+          ...prev,
+          [folderId]: {
+            loading: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Could not load folder contents.",
+            folders: [],
+            files: [],
+            totalFiles: 0,
+          },
+        }));
+        return [];
+      }
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -249,34 +301,67 @@ export function VaultFiles({
     });
   }
 
+  async function expandRecursive(
+    folders: VaultFolder[],
+    depth: number,
+  ): Promise<void> {
+    if (folders.length === 0 || depth > 5) return;
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      for (const folder of folders) next.add(folder.id);
+      return next;
+    });
+    const childLists = await Promise.all(
+      folders.map((folder) => loadFolderChildren(folder.id)),
+    );
+    const nextLevel = childLists.flat();
+    if (nextLevel.length > 0) {
+      await expandRecursive(nextLevel, depth + 1);
+    }
+  }
+
   function toggleExpandAll(topFolders: VaultFolder[]) {
     if (topFolders.length === 0) return;
     const allExpanded = topFolders.every((f) => expandedIds.has(f.id));
     if (allExpanded) {
       setExpandedIds(new Set());
     } else {
-      const next = new Set(expandedIds);
-      for (const folder of topFolders) {
-        next.add(folder.id);
-        void loadFolderChildren(folder.id);
-      }
-      setExpandedIds(next);
+      void expandRecursive(topFolders, 0);
     }
+  }
+
+  function openNewFolderDialog(target?: { id: number | null; path: string }) {
+    setNewFolderName("");
+    setNewFolderParent(target ?? null);
+    setNewFolderOpen(true);
   }
 
   async function handleCreateFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = newFolderName.trim();
     if (!trimmed) return;
+    const targetParentId = newFolderParent
+      ? newFolderParent.id
+      : currentFolderId;
     setBusy(true);
     setActionError("");
     setStatusMessage("");
     try {
-      const created = await createFolder(trimmed, currentFolderId);
+      const created = await createFolder(trimmed, targetParentId);
       setNewFolderName("");
+      setNewFolderParent(null);
       setNewFolderOpen(false);
       setStatusMessage(`Created folder ${created.name}`);
-      await load();
+      if (targetParentId !== null && targetParentId !== currentFolderId) {
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          next.add(targetParentId);
+          return next;
+        });
+        await loadFolderChildren(targetParentId);
+      } else {
+        await load();
+      }
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not create folder.",
@@ -286,16 +371,38 @@ export function VaultFiles({
     }
   }
 
-  async function handleFiles(fileList: FileList | null) {
+  function triggerUpload(targetFolderId: number | null = currentFolderId) {
+    uploadTargetFolderIdRef.current = targetFolderId;
+    fileInput.current?.click();
+  }
+
+  async function handleFiles(
+    fileList: FileList | null,
+    explicitFolderId?: number | null,
+  ) {
     const file = fileList?.[0];
     if (!file) return;
+    const targetFolderId =
+      explicitFolderId !== undefined
+        ? explicitFolderId
+        : uploadTargetFolderIdRef.current !== null
+          ? uploadTargetFolderIdRef.current
+          : currentFolderId;
+    uploadTargetFolderIdRef.current = null;
     setUploading(true);
     setProgress(0);
     setActionError("");
     setStatusMessage("");
     try {
-      const saved = await uploadFile(file, setProgress, currentFolderId);
+      const saved = await uploadFile(file, setProgress, targetFolderId);
       setStatusMessage(`Uploaded ${saved.originalName}`);
+      if (targetFolderId !== null && targetFolderId !== currentFolderId) {
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          next.add(targetFolderId);
+          return next;
+        });
+      }
       await load();
       onStorageChanged?.();
     } catch (err) {
@@ -311,7 +418,7 @@ export function VaultFiles({
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    void handleFiles(event.dataTransfer.files);
+    void handleFiles(event.dataTransfer.files, currentFolderId);
   }
 
   async function submitRename(event: FormEvent<HTMLFormElement>) {
@@ -545,12 +652,22 @@ export function VaultFiles({
     return entries;
   }, [folderListing?.folders, childrenByFolder, currentPathLabel]);
 
-  function folderMenuItems(folder: VaultFolder): MenuItem[] {
+  function folderMenuItems(folder: VaultFolder, folderPath: string): MenuItem[] {
     return [
       {
         label: "Open folder",
         icon: <FolderOpen size={14} />,
         onClick: () => openFolder(folder.id),
+      },
+      {
+        label: "New subfolder",
+        icon: <FolderPlus size={14} />,
+        onClick: () => openNewFolderDialog({ id: folder.id, path: folderPath }),
+      },
+      {
+        label: "Upload file here",
+        icon: <Upload size={14} />,
+        onClick: () => triggerUpload(folder.id),
       },
       {
         label: "Rename / Move folder",
@@ -605,10 +722,7 @@ export function VaultFiles({
 
   function renderFileRow(file: VaultFile, depth: number, locationPath: string) {
     return (
-      <tr
-        key={`file-${depth}-${file.id}`}
-        className={depth > 0 ? "tree-nested-row" : undefined}
-      >
+      <tr key={`file-${depth}-${file.id}`}>
         <td>
           <div className="tree-row-cell">
             <TreeGuides depth={depth} />
@@ -617,12 +731,14 @@ export function VaultFiles({
               name={file.originalName}
               contentType={file.contentType}
             />
-            <div style={{ minWidth: 0 }}>
+            <div className="tree-node-text">
               <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>
                 {file.originalName}
               </span>
               <span className="row-subtext">
-                {locationPath} · {file.contentType}
+                {depth > 0 || effectiveSearch
+                  ? `${locationPath} · ${file.contentType}`
+                  : file.contentType}
               </span>
             </div>
           </div>
@@ -647,6 +763,7 @@ export function VaultFiles({
     const isExpanded = expandedIds.has(folder.id);
     const childState = childrenByFolder[folder.id];
     const folderPath = `${parentPath} / ${folder.name}`;
+    const summaryText = formatFolderSummary(childState);
 
     const nestedFolders = childState
       ? sortFolders(
@@ -674,7 +791,11 @@ export function VaultFiles({
 
     return (
       <Fragment key={`folder-${depth}-${folder.id}`}>
-        <tr className={depth > 0 ? "tree-nested-row" : undefined}>
+        <tr
+          className="tree-folder-row"
+          onClick={() => toggleExpand(folder.id)}
+          onDoubleClick={() => openFolder(folder.id)}
+        >
           <td>
             <div className="tree-row-cell">
               <TreeGuides depth={depth} />
@@ -687,35 +808,51 @@ export function VaultFiles({
                     ? `Collapse folder ${folder.name}`
                     : `Expand folder ${folder.name}`
                 }
-                onClick={() => toggleExpand(folder.id)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleExpand(folder.id);
+                }}
               >
-                {isExpanded ? (
-                  <ChevronDown size={14} />
-                ) : (
-                  <ChevronRight size={14} />
-                )}
+                <DisclosureTriangle expanded={isExpanded} />
               </button>
-              <FileTypeIcon name={folder.name} isFolder />
-              <div style={{ minWidth: 0 }}>
-                <button
-                  type="button"
-                  className="row-title-btn"
-                  onClick={() => openFolder(folder.id)}
-                >
-                  {folder.name}
-                </button>
-                <span className="row-subtext">
-                  {folderPath} · Folder #{folder.id}
-                </span>
+              <FileTypeIcon name={folder.name} isFolder isOpen={isExpanded} />
+              <div className="tree-node-text">
+                <div className="tree-node-head">
+                  <button
+                    type="button"
+                    className="row-title-btn"
+                    aria-expanded={isExpanded}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleExpand(folder.id);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      openFolder(folder.id);
+                    }}
+                  >
+                    {folder.name}
+                  </button>
+                  {summaryText && (
+                    <span className="tree-count">{summaryText}</span>
+                  )}
+                </div>
+                {(depth > 0 || effectiveSearch) && (
+                  <span className="row-subtext">{folderPath}</span>
+                )}
               </div>
             </div>
           </td>
           <td>{formatShortDate(folder.createdAt)}</td>
           <td>—</td>
-          <td className="table-actions-cell">
+          <td
+            className="table-actions-cell"
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
             <ActionMenu
               label={`Actions for folder ${folder.name}`}
-              items={folderMenuItems(folder)}
+              items={folderMenuItems(folder, folderPath)}
             />
           </td>
         </tr>
@@ -723,7 +860,7 @@ export function VaultFiles({
         {isExpanded && (
           <>
             {childState?.loading ? (
-              <tr className="tree-nested-row tree-meta-row">
+              <tr className="tree-meta-row">
                 <td colSpan={4}>
                   <div className="tree-row-cell">
                     <TreeGuides depth={depth + 1} />
@@ -733,7 +870,7 @@ export function VaultFiles({
                 </td>
               </tr>
             ) : childState?.error ? (
-              <tr className="tree-nested-row tree-meta-row">
+              <tr className="tree-meta-row">
                 <td colSpan={4}>
                   <div className="tree-row-cell">
                     <TreeGuides depth={depth + 1} />
@@ -750,7 +887,7 @@ export function VaultFiles({
                 </td>
               </tr>
             ) : nestedFolders.length === 0 && nestedFiles.length === 0 ? (
-              <tr className="tree-nested-row tree-meta-row">
+              <tr className="tree-meta-row">
                 <td colSpan={4}>
                   <div className="tree-row-cell">
                     <TreeGuides depth={depth + 1} />
@@ -774,7 +911,7 @@ export function VaultFiles({
                 {childState &&
                   tabFilter !== "folders" &&
                   childState.totalFiles > childState.files.length && (
-                    <tr className="tree-nested-row tree-meta-row">
+                    <tr className="tree-meta-row">
                       <td colSpan={4}>
                         <div className="tree-row-cell">
                           <TreeGuides depth={depth + 1} />
@@ -842,10 +979,7 @@ export function VaultFiles({
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                setNewFolderName("");
-                setNewFolderOpen(true);
-              }}
+              onClick={() => openNewFolderDialog()}
             >
               <FolderPlus size={15} />
               <span>New folder</span>
@@ -854,7 +988,7 @@ export function VaultFiles({
               type="button"
               className="btn btn-primary"
               disabled={uploading}
-              onClick={() => fileInput.current?.click()}
+              onClick={() => triggerUpload(currentFolderId)}
             >
               <Upload size={15} />
               <span>{uploading ? `Uploading ${progress}%` : "Upload"}</span>
@@ -1070,7 +1204,7 @@ export function VaultFiles({
                 type="button"
                 className="btn btn-sm"
                 disabled={uploading}
-                onClick={() => fileInput.current?.click()}
+                onClick={() => triggerUpload(currentFolderId)}
               >
                 Choose file
               </button>
@@ -1172,10 +1306,7 @@ export function VaultFiles({
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => {
-                      setNewFolderName("");
-                      setNewFolderOpen(true);
-                    }}
+                    onClick={() => openNewFolderDialog()}
                   >
                     <FolderPlus size={14} />
                     <span>New folder</span>
@@ -1183,7 +1314,7 @@ export function VaultFiles({
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => fileInput.current?.click()}
+                    onClick={() => triggerUpload(currentFolderId)}
                   >
                     <Upload size={14} />
                     <span>Upload file</span>
@@ -1205,7 +1336,10 @@ export function VaultFiles({
                     <FileTypeIcon name={folder.name} isFolder />
                     <ActionMenu
                       label={`Actions for folder ${folder.name}`}
-                      items={folderMenuItems(folder)}
+                      items={folderMenuItems(
+                        folder,
+                        `${currentPathLabel} / ${folder.name}`,
+                      )}
                     />
                   </div>
                   <button
@@ -1245,7 +1379,10 @@ export function VaultFiles({
             </div>
           ) : (
             <div className="data-table-wrap">
-              <table className="data-table" aria-label="Files and folders">
+              <table
+                className="data-table tree-table"
+                aria-label="Files and folders"
+              >
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -1300,7 +1437,10 @@ export function VaultFiles({
           <Dialog
             open={newFolderOpen}
             title="New folder"
-            onClose={() => setNewFolderOpen(false)}
+            onClose={() => {
+              setNewFolderOpen(false);
+              setNewFolderParent(null);
+            }}
           >
             <form onSubmit={(e) => void handleCreateFolder(e)}>
               <p
@@ -1310,7 +1450,10 @@ export function VaultFiles({
                   color: "var(--text-secondary)",
                 }}
               >
-                Location: <strong>{currentPathLabel}</strong>
+                Location:{" "}
+                <strong>
+                  {newFolderParent ? newFolderParent.path : currentPathLabel}
+                </strong>
               </p>
               <Field
                 id="new-folder-name"

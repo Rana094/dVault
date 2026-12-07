@@ -444,3 +444,74 @@ it("ShortLinks pre-fills destination URL from share draft and submits linked sha
     expect.objectContaining({ targetUrl, alias: "deck-short", shareId: 12 }),
   );
 });
+
+it("landing page Send file tab uploads <=10MB without an account, rejects >10MB, and supports instant revoke", async () => {
+  const token = "f".repeat(64);
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url === "/api/auth/csrf") {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ headerName: "X-CSRF-TOKEN", token: "csrf-guest" }),
+        ),
+      );
+    }
+    if (url === "/api/public/guest-transfers" && method === "POST") {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            token,
+            filename: "emergency.pdf",
+            sizeBytes: 2048,
+            contentType: "application/pdf",
+            expiresAt,
+            ttlSeconds: 600,
+          }),
+          { status: 201 },
+        ),
+      );
+    }
+    if (url === "/api/public/guest-transfers/revoke" && method === "POST") {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  });
+
+  render(<LandingPage onSignIn={vi.fn()} onGetStarted={vi.fn()} />);
+  fireEvent.click(screen.getByRole("tab", { name: "Send file" }));
+
+  const input = screen.getByLabelText("Choose file for instant transfer");
+
+  // Rejects file larger than 10 MB locally before calling backend
+  const hugeFile = new File(["x"], "huge.zip", { type: "application/zip" });
+  Object.defineProperty(hugeFile, "size", { value: 10 * 1024 * 1024 + 1 });
+  fireEvent.change(input, { target: { files: [hugeFile] } });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Instant transfers are limited to 10 MB/,
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Accepts <= 10 MB file and generates temporary 10-minute link
+  const validFile = new File(["pdf-bytes"], "emergency.pdf", {
+    type: "application/pdf",
+  });
+  fireEvent.change(input, { target: { files: [validFile] } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Upload & create 10-min link" }),
+  );
+
+  expect(
+    await screen.findByLabelText("Temporary share link"),
+  ).toHaveTextContent(`/s#${token}`);
+  expect(screen.getByText("emergency.pdf")).toBeInTheDocument();
+  expect(screen.getByText(/Auto-deletes in /)).toBeInTheDocument();
+
+  // Revoke immediately deletes from storage and DB
+  fireEvent.click(screen.getByRole("button", { name: "Delete now" }));
+  expect(
+    await screen.findByText(/permanently deleted from storage and database/i),
+  ).toBeInTheDocument();
+});
