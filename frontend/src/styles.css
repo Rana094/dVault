@@ -1021,10 +1021,28 @@ dialog::backdrop {
   min-width: 0;
 }
 
+.tree-table tbody td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(226, 230, 236, 0.55);
+}
+
+.tree-table tbody tr:nth-child(even) {
+  background: #f7f8fa;
+}
+
+.tree-table tbody tr:hover {
+  background: #eef4fc;
+}
+
+.tree-folder-row {
+  cursor: pointer;
+}
+
 .tree-row-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1037,9 +1055,9 @@ dialog::backdrop {
 
 .tree-guide {
   display: inline-block;
-  width: 22px;
+  width: 24px;
   height: 100%;
-  min-height: 28px;
+  min-height: 26px;
   position: relative;
 }
 
@@ -1047,10 +1065,10 @@ dialog::backdrop {
   content: "";
   position: absolute;
   left: 10px;
-  top: -11px;
-  bottom: -11px;
+  top: -8px;
+  bottom: -8px;
   width: 1px;
-  background: var(--border);
+  background: rgba(185, 194, 207, 0.55);
 }
 
 .tree-guide.last::after {
@@ -1058,47 +1076,74 @@ dialog::backdrop {
   position: absolute;
   left: 10px;
   top: 50%;
-  width: 10px;
+  width: 11px;
   height: 1px;
-  background: var(--border);
+  background: rgba(185, 194, 207, 0.55);
 }
 
 .tree-toggle {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  color: #6b7280;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
 .tree-toggle:hover:not(:disabled) {
-  background: var(--bg-subtle);
+  background: rgba(37, 99, 235, 0.1);
   color: var(--text-primary);
 }
 
+.tree-triangle {
+  display: inline-block;
+  transition: transform 0.14s ease;
+}
+
+.tree-triangle.expanded {
+  transform: rotate(90deg);
+}
+
 .tree-spacer {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
-.tree-nested-row {
-  background: rgba(250, 249, 246, 0.55);
+.tree-node-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tree-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tree-count {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .tree-meta-row td {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
   font-size: 12.5px;
   color: var(--text-muted);
 }
 
 .row-icon {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   color: var(--text-secondary);
@@ -1109,8 +1154,33 @@ dialog::backdrop {
 }
 
 .row-icon.folder {
-  background: var(--bg-accent-soft);
-  color: var(--accent);
+  background: #e6f2fe;
+  color: #2c88eb;
+}
+
+.row-icon.folder.open {
+  background: #d8ebfe;
+  color: #1f74d4;
+}
+
+.row-icon.kind-pdf {
+  background: #fdecec;
+  color: #d64545;
+}
+
+.row-icon.kind-image {
+  background: #e8f4fa;
+  color: #1d7fb8;
+}
+
+.row-icon.kind-archive {
+  background: #fdf3e4;
+  color: #c2781a;
+}
+
+.row-icon.kind-code {
+  background: #eef0fe;
+  color: #5558d6;
 }
 
 .row-title-btn {
