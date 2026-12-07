@@ -35,11 +35,10 @@ it("landing page switches quick-action tabs honestly without exposing private op
     /Your files\. Your links\.\s*One place\./,
   );
 
-  // Shorten link redirects to sign-in instead of calling private APIs
-  fireEvent.change(screen.getByLabelText("Destination URL"), {
-    target: { value: "https://example.com/long" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Shorten URL" }));
+  // Shorten link offers sign-in CTA for permanent links without calling private APIs
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign in to manage links" }),
+  );
   expect(onSignIn).toHaveBeenCalledTimes(1);
   expect(fetchMock).not.toHaveBeenCalled();
 
@@ -514,4 +513,57 @@ it("landing page Send file tab uploads <=10MB without an account, rejects >10MB,
   expect(
     await screen.findByText(/permanently deleted from storage and database/i),
   ).toBeInTheDocument();
+});
+
+it("landing page Shorten link tab creates a 10-minute short link without an account and rejects unsafe URLs", async () => {
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url === "/api/auth/csrf") {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ headerName: "X-CSRF-TOKEN", token: "csrf-url" }),
+        ),
+      );
+    }
+    if (url === "/api/public/guest-urls" && method === "POST") {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            alias: "quick9ab",
+            targetUrl: "https://example.com/emergency-doc",
+            expiresAt,
+            ttlSeconds: 600,
+          }),
+          { status: 201 },
+        ),
+      );
+    }
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  });
+
+  render(<LandingPage onSignIn={vi.fn()} onGetStarted={vi.fn()} />);
+
+  const input = screen.getByLabelText("Destination URL");
+
+  // Rejects unsafe scheme locally without calling backend
+  fireEvent.change(input, { target: { value: "javascript:alert(1)" } });
+  fireEvent.click(screen.getByRole("button", { name: "Shorten URL" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /valid http:\/\/ or https:\/\//i,
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  // Shortens valid HTTPS URL without sign-in
+  fireEvent.change(input, {
+    target: { value: "https://example.com/emergency-doc" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Shorten URL" }));
+
+  expect(
+    await screen.findByLabelText("Temporary short link"),
+  ).toHaveTextContent("/u/quick9ab");
+  expect(screen.getByText(/Auto-deletes in /)).toBeInTheDocument();
 });

@@ -75,7 +75,8 @@ public class SecurityConfiguration {
                     "/api/public/shares/redeem",
                     "/api/public/shares/download",
                     "/api/public/guest-transfers",
-                    "/api/public/guest-transfers/revoke").permitAll()
+                    "/api/public/guest-transfers/revoke",
+                    "/api/public/guest-urls").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/actuator/prometheus").hasAnyRole("ADMIN", "METRICS_SCRAPER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
