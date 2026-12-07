@@ -11,6 +11,7 @@ import {
   FileImage,
   FileText,
   Folder,
+  FolderOpen,
   MoreHorizontal,
   ShieldCheck,
   X,
@@ -385,15 +386,24 @@ export function FileTypeIcon({
   name,
   contentType,
   isFolder = false,
+  isOpen = false,
 }: {
   name: string;
   contentType?: string;
   isFolder?: boolean;
+  isOpen?: boolean;
 }) {
   if (isFolder) {
     return (
-      <span className="row-icon folder" aria-hidden="true">
-        <Folder size={15} />
+      <span
+        className={`row-icon folder${isOpen ? " open" : ""}`}
+        aria-hidden="true"
+      >
+        {isOpen ? (
+          <FolderOpen size={16} fill="currentColor" fillOpacity={0.22} />
+        ) : (
+          <Folder size={16} fill="currentColor" fillOpacity={0.24} />
+        )}
       </span>
     );
   }
@@ -411,7 +421,7 @@ export function FileTypeIcon({
       <File size={15} />
     );
   return (
-    <span className="row-icon" aria-hidden="true">
+    <span className={`row-icon kind-${kind}`} aria-hidden="true">
       {icon}
     </span>
   );

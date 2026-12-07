@@ -145,7 +145,7 @@ it("navigates folders and updates breadcrumbs", async () => {
     .mockResolvedValueOnce(new Response(JSON.stringify(emptyFiles)));
 
   render(<VaultFiles />);
-  fireEvent.click(await screen.findByRole("button", { name: "Docs" }));
+  fireEvent.doubleClick(await screen.findByRole("button", { name: "Docs" }));
   const nav = await screen.findByRole("navigation", {
     name: "Folder breadcrumbs",
   });
@@ -312,12 +312,43 @@ it("expands and collapses nested folder hierarchy with location paths", async ()
     quotaBytes: 10240,
   };
 
+  const subFolders = {
+    current: childFolders.folders[0],
+    breadcrumbs: [
+      { id: 1, name: "rana" },
+      { id: 2, name: "sub" },
+    ],
+    folders: [],
+  };
+  const subFiles = {
+    content: [
+      {
+        id: 30,
+        folderId: 2,
+        originalName: "deep-doc.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 512,
+        createdAt: "2026-12-06T10:07:00Z",
+      },
+    ],
+    page: 0,
+    size: 10,
+    totalElements: 1,
+    totalPages: 1,
+    usedBytes: 3072,
+    quotaBytes: 10240,
+  };
+
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
     if (url === "/api/folders?parentId=1")
       return Promise.resolve(new Response(JSON.stringify(childFolders)));
     if (url.startsWith("/api/files?page=0&size=10&folderId=1"))
       return Promise.resolve(new Response(JSON.stringify(childFiles)));
+    if (url === "/api/folders?parentId=2")
+      return Promise.resolve(new Response(JSON.stringify(subFolders)));
+    if (url.startsWith("/api/files?page=0&size=10&folderId=2"))
+      return Promise.resolve(new Response(JSON.stringify(subFiles)));
     if (url === "/api/folders")
       return Promise.resolve(new Response(JSON.stringify(rootFolders)));
     return Promise.resolve(new Response(JSON.stringify(rootFiles)));
@@ -327,17 +358,27 @@ it("expands and collapses nested folder hierarchy with location paths", async ()
   expect(await screen.findByText("root-file.pdf")).toBeInTheDocument();
   expect(screen.queryByText("inside-rana.txt")).not.toBeInTheDocument();
 
-  const expandBtn = screen.getByRole("button", { name: "Expand folder rana" });
-  expect(expandBtn).toHaveAttribute("aria-expanded", "false");
-  fireEvent.click(expandBtn);
+  // Clicking the folder name directly expands it inline in the tree
+  const folderBtn = screen.getByRole("button", { name: "rana" });
+  expect(folderBtn).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(folderBtn);
 
   expect(await screen.findByText("inside-rana.txt")).toBeInTheDocument();
   expect(screen.getByText("sub")).toBeInTheDocument();
+  expect(screen.getByText("1 folder · 1 file")).toBeInTheDocument();
   expect(screen.getByText(/Root \/ rana · text\/plain/)).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Collapse folder rana" }),
   ).toHaveAttribute("aria-expanded", "true");
 
+  // Clicking a nested subfolder expands the next level in the tree
+  fireEvent.click(screen.getByRole("button", { name: "sub" }));
+  expect(await screen.findByText("deep-doc.pdf")).toBeInTheDocument();
+  expect(
+    screen.getByText(/Root \/ rana \/ sub · application\/pdf/),
+  ).toBeInTheDocument();
+
   fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   expect(screen.queryByText("inside-rana.txt")).not.toBeInTheDocument();
+  expect(screen.queryByText("deep-doc.pdf")).not.toBeInTheDocument();
 });
