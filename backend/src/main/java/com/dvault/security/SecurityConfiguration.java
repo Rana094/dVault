@@ -69,7 +69,13 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/", "/s", "/index.html", "/assets/**", "/api/health", "/api/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/", "/s", "/index.html", "/assets/**", "/api/health").permitAll()
                 .requestMatchers(HttpMethod.GET, "/u/*").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/public/shares/redeem", "/api/public/shares/download").permitAll()
+                .requestMatchers(HttpMethod.POST,
+                    "/api/auth/register",
+                    "/api/auth/login",
+                    "/api/public/shares/redeem",
+                    "/api/public/shares/download",
+                    "/api/public/guest-transfers",
+                    "/api/public/guest-transfers/revoke").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/actuator/prometheus").hasAnyRole("ADMIN", "METRICS_SCRAPER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
