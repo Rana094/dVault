@@ -16,7 +16,7 @@ public class ShareExceptionHandler {
         if (ex.getStatus() == HttpStatus.PAYLOAD_TOO_LARGE) {
             return ResponseEntity.status(413).body(ApiError.of(413, "FILE_TOO_LARGE", ex.getMessage(), request.getRequestURI()));
         }
-        return ResponseEntity.status(503).body(ApiError.of(503, "DOWNLOAD_UNAVAILABLE", "File storage is unavailable", request.getRequestURI()));
+        return ResponseEntity.status(503).body(ApiError.of(503, "DOWNLOAD_UNAVAILABLE", "File download is unavailable", request.getRequestURI()));
     }
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<ApiError> tooLarge(HttpServletRequest request) {
